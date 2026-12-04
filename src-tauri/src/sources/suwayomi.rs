@@ -29,6 +29,30 @@ fn safe_segment(s: &str) -> AppResult<&str> {
     }
 }
 
+/// Allow only English, Arabic, and multi-language sources/extensions.
+fn is_allowed_lang(lang: &str) -> bool {
+    let l = lang.trim().to_lowercase();
+    matches!(l.as_str(), "en" | "ar" | "all" | "multi")
+        || l.starts_with("en-")
+        || l.starts_with("ar-")
+}
+
+/// Strip noisy Java stacktraces from Suwayomi GraphQL errors to a concise 1-line message.
+fn clean_graphql_error(raw: &str) -> String {
+    let first_line = raw.lines().next().unwrap_or(raw).trim();
+    let without_trace = first_line.split(" at ").next().unwrap_or(first_line).trim();
+    let cleaned = if let Some((_, rest)) = without_trace.split_once(") : ") {
+        rest.trim()
+    } else {
+        without_trace
+    };
+    let mut short: String = cleaned.chars().take(180).collect();
+    if cleaned.chars().count() > 180 {
+        short.push_str("...");
+    }
+    short
+}
+
 async fn ensure_ok(resp: reqwest::Response) -> AppResult<reqwest::Response> {
     if resp.status().is_success() {
         return Ok(resp);
@@ -91,7 +115,7 @@ impl SuwayomiBridge {
             .and_then(|a| a.first())
             .and_then(|e| e["message"].as_str())
         {
-            return Err(AppError::Source(format!("Suwayomi GraphQL: {err_msg}")));
+            return Err(AppError::Source(clean_graphql_error(err_msg)));
         }
         Ok(v["data"].clone())
     }
@@ -131,14 +155,19 @@ impl SuwayomiBridge {
             .map(|a| {
                 a.iter()
                     .filter_map(|e| {
+                        let installed = e["isInstalled"].as_bool().unwrap_or(false);
+                        let lang = e["lang"].as_str().unwrap_or("all").to_string();
+                        if !installed && !is_allowed_lang(&lang) {
+                            return None;
+                        }
                         Some(SuwayomiExtension {
                             pkg_name: e["pkgName"].as_str()?.to_string(),
                             name: e["name"].as_str().unwrap_or("").trim_start_matches("Tachiyomi: ").to_string(),
-                            lang: e["lang"].as_str().unwrap_or("all").to_string(),
+                            lang,
                             version_name: e["versionName"].as_str().unwrap_or("").to_string(),
                             version_code: e["versionCode"].as_i64().unwrap_or(0),
                             icon_url: self.abs(e["iconUrl"].as_str().unwrap_or("")),
-                            installed: e["isInstalled"].as_bool().unwrap_or(false),
+                            installed,
                             has_update: e["hasUpdate"].as_bool().unwrap_or(false),
                             nsfw: e["isNsfw"].as_bool().unwrap_or(false),
                         })
@@ -220,7 +249,7 @@ impl SuwayomiBridge {
             .and_then(|a| a.first())
             .and_then(|e| e["message"].as_str())
         {
-            return Err(AppError::Source(format!("Suwayomi GraphQL: {err_msg}")));
+            return Err(AppError::Source(clean_graphql_error(err_msg)));
         }
         Ok(())
     }
@@ -253,11 +282,15 @@ impl SuwayomiBridge {
                         if id == "0" {
                             return None; // Suwayomi's own local source
                         }
+                        let lang = s["lang"].as_str().unwrap_or("other").to_string();
+                        if !is_allowed_lang(&lang) {
+                            return None;
+                        }
                         let name = s["displayName"].as_str().or_else(|| s["name"].as_str())?.to_string();
                         Some(SourceInfo {
                             id: format!("{SUWAYOMI_PREFIX}{id}"),
                             name,
-                            lang: s["lang"].as_str().unwrap_or("other").to_string(),
+                            lang,
                             is_local: false,
                             icon_url: s["iconUrl"].as_str().map(|u| self.abs(u)),
                             is_suwayomi: true,
@@ -314,7 +347,13 @@ impl SuwayomiBridge {
                 chapters { id name chapterNumber uploadDate sourceOrder }
             }
         }";
-        let d = self.graphql(q, json!({ "mangaId": id }), LONG).await?;
+        let d = match self.graphql(q, json!({ "mangaId": id }), LONG).await {
+            Ok(d) => d,
+            Err(AppError::Source(ref msg)) if msg.contains("No chapters found") => {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(e),
+        };
         let mut list: Vec<&Value> = d["fetchChapters"]["chapters"]
             .as_array()
             .map(|a| a.iter().collect())
