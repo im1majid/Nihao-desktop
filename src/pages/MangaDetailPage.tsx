@@ -12,7 +12,7 @@ export default function MangaDetailPage() {
   const [newestFirst, setNewestFirst] = useState(true);
 
   if (!detail) return null;
-  const { manga, chapters, categories } = detail;
+  const { manga, chapters = [], categories = [] } = detail;
 
   const ordered = newestFirst ? [...chapters].reverse() : chapters;
   const resume = chapters.find((c) => !c.read);

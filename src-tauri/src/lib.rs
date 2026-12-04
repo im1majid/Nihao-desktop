@@ -5,6 +5,7 @@ mod error;
 mod extensions;
 mod models;
 mod sources;
+mod suwayomi_process;
 
 use cache::PageCache;
 use commands::{extensions as ext_cmds, library, reader};
@@ -12,7 +13,13 @@ use db::{queries, Db};
 use error::{AppError, AppResult};
 use sources::SourceRegistry;
 use std::sync::Arc;
+use suwayomi_process::{EngineStatus, SuwayomiProcessManager};
 use tauri::{http, Manager};
+
+#[tauri::command]
+fn get_engine_status(engine: tauri::State<'_, Arc<SuwayomiProcessManager>>) -> EngineStatus {
+    engine.status()
+}
 
 pub struct AppState {
     pub db: Arc<Db>,
@@ -97,6 +104,15 @@ pub fn run() {
             if let Ok(Some(saved_url)) = db.with(|c| queries::get_setting(c, "suwayomi_url")) {
                 let _ = sources.set_suwayomi_url(&saved_url);
             }
+            let suwayomi_url = sources.suwayomi_url();
+            let engine = Arc::new(SuwayomiProcessManager::new());
+            app.manage(engine.clone());
+            engine.start_in_background(
+                http.clone(),
+                SuwayomiProcessManager::resolve_suwayomi_dir(app.handle()),
+                dir.join("suwayomi-data"),
+                suwayomi_url,
+            );
             app.manage(AppState {
                 db,
                 sources,
@@ -151,8 +167,16 @@ pub fn run() {
             ext_cmds::browse_source,
             ext_cmds::global_search,
             ext_cmds::open_remote_manga,
+            get_engine_status,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Mihon Desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building Mihon Desktop")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(engine) = app_handle.try_state::<Arc<SuwayomiProcessManager>>() {
+                    engine.shutdown();
+                }
+            }
+        });
 }
 

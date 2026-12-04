@@ -1,10 +1,11 @@
 import { memo, useState } from "react";
 import { getCoverUrl } from "../lib/tauri";
-import { useT } from "../store/useAppStore";
+import { useAppStore, useT } from "../store/useAppStore";
 import type { MangaWithCounts } from "../types/manga";
 
 function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: number) => void }) {
   const t = useT();
+  const showUnreadBadge = useAppStore((s) => s.showUnreadBadge);
   const [failed, setFailed] = useState(!manga.cover);
 
   return (
@@ -28,7 +29,7 @@ function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: num
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         )}
-        {manga.unreadCount > 0 && (
+        {showUnreadBadge && manga.unreadCount > 0 && (
           <span
             className="absolute start-2 top-2 rounded-md bg-[#4FD8EB] px-1.5 py-0.5 text-xs font-bold text-[#00363D] shadow"
             title={`${manga.unreadCount} ${t("unread")}`}

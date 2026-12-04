@@ -19,8 +19,9 @@ function historyGroupLabel(ts: number | null, lang: Language, t: ReturnType<type
 
 export default function HistoryPage() {
   const t = useT();
-  const { history, language, loadHistory, openManga, toggleFavorite, deleteHistoryEntry, clearHistory } =
+  const { history: rawHistory, language, loadHistory, openManga, toggleFavorite, deleteHistoryEntry, clearHistory } =
     useAppStore();
+  const history = rawHistory ?? [];
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");

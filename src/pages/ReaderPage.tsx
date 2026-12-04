@@ -34,10 +34,11 @@ function WebtoonPage({ index, src, fit }: { index: number; src: string; fit: Fit
 }
 
 function Reader() {
-  const reader = useAppStore((s) => s.reader)!;
+  const reader = useAppStore((s) => s.reader);
   const incognitoMode = useAppStore((s) => s.incognitoMode);
   const title = useAppStore((s) => s.detail?.manga.title ?? "");
   const { setPage, closeReader, openAdjacentChapter, setReaderMode, setReaderFit } = useAppStore();
+  if (!reader) return null;
   const { chapter, pages, page, mode, fit } = reader;
   const total = pages.length;
 

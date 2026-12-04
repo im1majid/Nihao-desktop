@@ -31,6 +31,7 @@ export type MoreSection =
   | "stats"
   | "storage"
   | "settings"
+  | "support"
   | "about"
   | "help";
 
@@ -64,6 +65,10 @@ interface AppStore {
   librarySortAsc: boolean;
   libraryFilterUnread: boolean;
   suwayomiUrl: string;
+  autoDownloadNewChapters: boolean;
+  downloadAheadCount: number;
+  showUnreadBadge: boolean;
+  enableNsfw: boolean;
 
   // data
   library: MangaWithCounts[];
@@ -106,6 +111,10 @@ interface AppStore {
   setLibrarySort: (s: LibrarySort) => void;
   toggleLibrarySortDir: () => void;
   setLibraryFilterUnread: (v: boolean) => void;
+  setAutoDownloadNewChapters: (v: boolean) => void;
+  setDownloadAheadCount: (n: number) => void;
+  setShowUnreadBadge: (v: boolean) => void;
+  setEnableNsfw: (v: boolean) => void;
   setTab: (t: NavTab) => void;
   setBrowseTab: (t: BrowseTab) => void;
   setBrowseView: (v: BrowseView) => void;
@@ -189,6 +198,10 @@ export const useAppStore = create<AppStore>()(
         librarySortAsc: true,
         libraryFilterUnread: false,
         suwayomiUrl: "http://127.0.0.1:4567",
+        autoDownloadNewChapters: false,
+        downloadAheadCount: 2,
+        showUnreadBadge: true,
+        enableNsfw: true,
 
         library: [],
         categories: [],
@@ -228,6 +241,10 @@ export const useAppStore = create<AppStore>()(
         setLibrarySort: (librarySort) => set({ librarySort }),
         toggleLibrarySortDir: () => set((s) => ({ librarySortAsc: !s.librarySortAsc })),
         setLibraryFilterUnread: (libraryFilterUnread) => set({ libraryFilterUnread }),
+        setAutoDownloadNewChapters: (autoDownloadNewChapters) => set({ autoDownloadNewChapters }),
+        setDownloadAheadCount: (downloadAheadCount) => set({ downloadAheadCount }),
+        setShowUnreadBadge: (showUnreadBadge) => set({ showUnreadBadge }),
+        setEnableNsfw: (enableNsfw) => set({ enableNsfw }),
         setTab: (activeTab) =>
           set({
             activeTab,
@@ -245,11 +262,11 @@ export const useAppStore = create<AppStore>()(
         showToast: (toast) => set({ toast }),
         clearToast: () => set({ toast: null }),
 
-        loadLibrary: () => guard(async () => { set({ library: await api.getLibrary() }); }),
-        loadCategories: () => guard(async () => { set({ categories: await api.getCategories() }); }),
-        loadHistory: () => guard(async () => { set({ history: await api.getHistory() }); }),
-        loadUpdates: () => guard(async () => { set({ updates: await api.getUpdates() }); }),
-        loadSources: () => guard(async () => { set({ sources: await api.getSources() }); }),
+        loadLibrary: () => guard(async () => { set({ library: (await api.getLibrary()) ?? [] }); }),
+        loadCategories: () => guard(async () => { set({ categories: (await api.getCategories()) ?? [] }); }),
+        loadHistory: () => guard(async () => { set({ history: (await api.getHistory()) ?? [] }); }),
+        loadUpdates: () => guard(async () => { set({ updates: (await api.getUpdates()) ?? [] }); }),
+        loadSources: () => guard(async () => { set({ sources: (await api.getSources()) ?? [] }); }),
         loadLastLibraryUpdate: () =>
           guard(async () => { set({ lastLibraryUpdate: await api.getLastLibraryUpdate() }); }),
         loadLibraryStats: () =>
@@ -345,17 +362,17 @@ export const useAppStore = create<AppStore>()(
         clearDownloadQueue: () => set({ downloadQueue: [] }),
 
         loadExtensionRepos: () =>
-          guard(async () => { set({ extensionRepos: await api.getExtensionRepos() }); }),
+          guard(async () => { set({ extensionRepos: (await api.getExtensionRepos()) ?? [] }); }),
         addExtensionRepo: async (url) => {
           await api.addExtensionRepo(url);
-          set({ extensionRepos: await api.getExtensionRepos() });
-          await get().loadExtensions();
+          set({ extensionRepos: (await api.getExtensionRepos()) ?? [] });
+          await Promise.all([get().loadExtensions(), get().loadSources()]);
         },
         deleteExtensionRepo: (id) =>
           guard(async () => {
             await api.deleteExtensionRepo(id);
-            set({ extensionRepos: await api.getExtensionRepos() });
-            await get().loadExtensions();
+            set({ extensionRepos: (await api.getExtensionRepos()) ?? [] });
+            await Promise.all([get().loadExtensions(), get().loadSources()]);
           }),
         loadExtensions: () =>
           guard(async () => {
@@ -461,7 +478,21 @@ export const useAppStore = create<AppStore>()(
         librarySortAsc: s.librarySortAsc,
         libraryFilterUnread: s.libraryFilterUnread,
         suwayomiUrl: s.suwayomiUrl,
+        autoDownloadNewChapters: s.autoDownloadNewChapters,
+        downloadAheadCount: s.downloadAheadCount,
+        showUnreadBadge: s.showUnreadBadge,
+        enableNsfw: s.enableNsfw,
       }),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<AppStore>;
+        return {
+          ...current,
+          ...p,
+          pinnedSourceIds: Array.isArray(p.pinnedSourceIds) ? p.pinnedSourceIds : current.pinnedSourceIds,
+          disabledSourceIds: Array.isArray(p.disabledSourceIds) ? p.disabledSourceIds : current.disabledSourceIds,
+          disabledLanguages: Array.isArray(p.disabledLanguages) ? p.disabledLanguages : current.disabledLanguages,
+        };
+      },
     },
   ),
 );

@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   Category,
   Chapter,
+  EngineStatus,
   ExtensionRepo,
   ExtensionsPayload,
   GlobalSearchResult,
@@ -87,4 +88,5 @@ export const api = {
     call<GlobalSearchResult[]>("global_search", { query, sourceIds }),
   openRemoteManga: (sourceId: string, mangaUrl: string) =>
     call<MangaDetail>("open_remote_manga", { sourceId, mangaUrl }),
+  getEngineStatus: () => call<EngineStatus>("get_engine_status"),
 };

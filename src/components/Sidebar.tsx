@@ -1,8 +1,9 @@
-import { AlertCircle, BookOpen, Compass, History, Languages, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import type { ComponentType } from "react";
+import { AlertCircle, BookOpen, Compass, History, Languages, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useEffect, useState, type ComponentType } from "react";
 import type { TKey } from "../i18n";
+import { api } from "../lib/tauri";
 import { useAppStore, useT } from "../store/useAppStore";
-import type { NavTab } from "../types/manga";
+import type { EngineStatus, NavTab } from "../types/manga";
 import MihonLogo from "./MihonLogo";
 
 const ITEMS: { tab: NavTab; key: TKey; Icon: ComponentType<{ className?: string }> }[] = [
@@ -24,7 +25,40 @@ export default function Sidebar() {
     setLanguage,
     downloadedOnly,
     incognitoMode,
+    loadSources,
+    checkSuwayomi,
   } = useAppStore();
+
+  const [engine, setEngine] = useState<EngineStatus>({ status: "starting", message: null });
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const s = await api.getEngineStatus();
+        if (!active) return;
+        setEngine(s);
+        if (s.status === "ready") {
+          void loadSources();
+          void checkSuwayomi();
+          return;
+        }
+        if (s.status === "starting") {
+          timer = setTimeout(() => void poll(), 1500);
+        }
+      } catch {
+        if (active) timer = setTimeout(() => void poll(), 2000);
+      }
+    };
+
+    void poll();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [loadSources, checkSuwayomi]);
 
   return (
     <aside
@@ -98,7 +132,32 @@ export default function Sidebar() {
         })}
       </nav>
 
-      <div className="p-2.5">
+      <div className="space-y-1 p-2.5">
+        <div
+          title={engine.message ?? (engine.status === "ready" ? "Engine ready" : "Starting engine…")}
+          className={`flex items-center rounded-full py-1.5 text-xs text-[#899391] ${
+            sidebarCollapsed ? "justify-center" : "gap-2.5 px-3.5"
+          }`}
+        >
+          {engine.status === "starting" ? (
+            <Loader2 className="size-3.5 shrink-0 animate-spin text-[#4FD8EB]" />
+          ) : (
+            <span
+              className={`size-2 shrink-0 rounded-full ${
+                engine.status === "ready" ? "bg-[#52E0C4]" : "bg-[#F28B82]"
+              }`}
+            />
+          )}
+          {!sidebarCollapsed && (
+            <span className="truncate">
+              {engine.status === "starting"
+                ? "Starting engine…"
+                : engine.status === "ready"
+                  ? "Engine ready"
+                  : "Engine error"}
+            </span>
+          )}
+        </div>
         <button
           onClick={() => setLanguage(language === "en" ? "ar" : "en")}
           title="EN / AR"

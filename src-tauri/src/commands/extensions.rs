@@ -16,12 +16,22 @@ pub async fn get_extension_repos(state: State<'_, AppState>) -> AppResult<Vec<Ex
 #[tauri::command]
 pub async fn add_extension_repo(state: State<'_, AppState>, index_url: String) -> AppResult<ExtensionRepo> {
     let repo = ext_repo::fetch_and_validate_repo(&state.http, &index_url).await?;
-    state.db.with(|c| queries::insert_extension_repo(c, &repo))
+    let inserted = state.db.with(|c| queries::insert_extension_repo(c, &repo))?;
+    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
+        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
+        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
+    }
+    Ok(inserted)
 }
 
 #[tauri::command]
 pub async fn delete_extension_repo(state: State<'_, AppState>, repo_id: i64) -> AppResult<()> {
-    state.db.with(|c| queries::delete_extension_repo(c, repo_id))
+    state.db.with(|c| queries::delete_extension_repo(c, repo_id))?;
+    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
+        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
+        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
+    }
+    Ok(())
 }
 
 #[tauri::command]

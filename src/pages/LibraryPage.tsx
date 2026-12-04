@@ -20,8 +20,8 @@ import type { LibrarySort } from "../types/manga";
 export default function LibraryPage() {
   const t = useT();
   const {
-    library,
-    categories,
+    library: rawLibrary,
+    categories: rawCategories,
     selectedCategoryId,
     searchQuery,
     loading,
@@ -41,6 +41,9 @@ export default function LibraryPage() {
     refreshLibrary,
     openManga,
   } = useAppStore();
+
+  const library = rawLibrary ?? [];
+  const categories = rawCategories ?? [];
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);

@@ -182,3 +182,8 @@ export interface DownloadItem {
   status: "queued" | "downloaded";
   addedAt: number;
 }
+
+export interface EngineStatus {
+  status: "starting" | "ready" | "error";
+  message: string | null;
+}

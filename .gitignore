@@ -2,3 +2,4 @@ _ref/
 node_modules/
 src-tauri/target/
 dist/
+src-tauri/resources/suwayomi/

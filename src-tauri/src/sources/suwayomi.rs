@@ -162,6 +162,36 @@ impl SuwayomiBridge {
         Ok(())
     }
 
+    /// Syncs saved extension store URLs with Suwayomi-Server via GraphQL (`setSettings` + `fetchExtensions`).
+    pub async fn sync_extension_repos(&self, repo_urls: &[String]) -> AppResult<()> {
+        let endpoint = format!("{}/api/graphql", self.base);
+        let set_payload = serde_json::json!({
+            "query": "mutation($repos: [String!]!) { setSettings(input: { settings: { extensionRepos: $repos } }) { settings { extensionRepos } } }",
+            "variables": { "repos": repo_urls }
+        });
+        self.http
+            .post(&endpoint)
+            .timeout(LONG)
+            .json(&set_payload)
+            .send()
+            .await
+            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?
+            .error_for_status()?;
+
+        let fetch_payload = serde_json::json!({
+            "query": "mutation { fetchExtensions(input: {}) { extensions { pkgName } } }"
+        });
+        self.http
+            .post(&endpoint)
+            .timeout(LONG)
+            .json(&fetch_payload)
+            .send()
+            .await
+            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?
+            .error_for_status()?;
+        Ok(())
+    }
+
     pub async fn list_sources(&self) -> AppResult<Vec<SourceInfo>> {
         let v = self.get_json("/api/v1/source/list", &[], SHORT).await?;
         Ok(v.as_array()

@@ -30,7 +30,7 @@ import MihonLogo from "../components/MihonLogo";
 import Switch from "../components/Switch";
 import { api } from "../lib/tauri";
 import { useAppStore, useT } from "../store/useAppStore";
-import type { FitMode, Language, ReaderMode } from "../types/manga";
+import type { FitMode, Language, LibrarySort, ReaderMode } from "../types/manga";
 
 type SettingsSection =
   | "appearance"
@@ -43,12 +43,25 @@ type SettingsSection =
   | "security"
   | "advanced";
 
+async function exportLibraryBackup() {
+  const [library, categories] = await Promise.all([api.getLibrary(), api.getCategories()]);
+  const payload = JSON.stringify({ exportedAt: new Date().toISOString(), library, categories }, null, 2);
+  const blob = new Blob([payload], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `mihon-desktop-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ============================================================================
 // Download Queue Sub-screen
 // ============================================================================
 function DownloadQueueView({ onBack }: { onBack: () => void }) {
   const t = useT();
-  const { downloadQueue, clearDownloadQueue } = useAppStore();
+  const { downloadQueue: rawQueue, clearDownloadQueue } = useAppStore();
+  const downloadQueue = rawQueue ?? [];
 
   return (
     <div className="flex h-full flex-col bg-[#111414]">
@@ -93,8 +106,8 @@ function DownloadQueueView({ onBack }: { onBack: () => void }) {
 // ============================================================================
 function CategoriesView({ onBack }: { onBack: () => void }) {
   const t = useT();
-  const { categories, createCategory, deleteCategory, renameCategory } = useAppStore();
-  const userCategories = categories.filter((c) => c.id > 0);
+  const { categories: rawCats, createCategory, deleteCategory, renameCategory } = useAppStore();
+  const userCategories = (rawCats ?? []).filter((c) => c.id > 0);
 
   const [modalMode, setModalMode] = useState<{ kind: "create" } | { kind: "rename"; id: number; name: string } | null>(
     null,
@@ -253,6 +266,59 @@ function StatisticsView({ onBack }: { onBack: () => void }) {
 }
 
 // ============================================================================
+// Data & Storage Sub-screen
+// ============================================================================
+function DataStorageView({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const { libraryStats, loadLibraryStats, showToast } = useAppStore();
+
+  useEffect(() => {
+    void loadLibraryStats();
+  }, [loadLibraryStats]);
+
+  return (
+    <div className="flex h-full flex-col bg-[#111414]">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+          <ArrowLeft className="size-5 rtl:rotate-180" />
+        </button>
+        <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("dataAndStorage")}</h1>
+      </header>
+      <div className="max-w-xl space-y-3 p-6">
+        {libraryStats && (
+          <div className="rounded-xl border border-white/5 bg-[#1A1F1F] p-4 text-xs text-[#899391]">
+            {libraryStats.mangaCount} {t("inLibraryTotal")} · {libraryStats.chapterCount} {t("chapters")} · 128 MB LRU Cache
+          </div>
+        )}
+        <button
+          onClick={() => {
+            void api
+              .clearImageCache()
+              .then(() => showToast(t("cacheCleared")))
+              .catch((e) => showToast(String(e)));
+          }}
+          className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3.5 text-sm font-medium text-[#E1E3E3] hover:bg-[#202626]"
+        >
+          <span>{t("clearImageCache")}</span>
+          <Trash2 className="size-4 text-[#4FD8EB]" />
+        </button>
+        <button
+          onClick={() => {
+            void exportLibraryBackup()
+              .then(() => showToast("Backup exported"))
+              .catch((e) => showToast(String(e)));
+          }}
+          className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3.5 text-sm font-medium text-[#E1E3E3] hover:bg-[#202626]"
+        >
+          <span>Export library backup (JSON)</span>
+          <Download className="size-4 text-[#4FD8EB]" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
 // Settings Screen (Two-Pane Desktop Adaptation)
 // ============================================================================
 function SettingsView({ onBack }: { onBack: () => void }) {
@@ -268,13 +334,25 @@ function SettingsView({ onBack }: { onBack: () => void }) {
     setDownloadedOnly,
     incognitoMode,
     setIncognitoMode,
+    librarySort,
+    setLibrarySort,
+    showUnreadBadge,
+    setShowUnreadBadge,
+    autoDownloadNewChapters,
+    setAutoDownloadNewChapters,
+    downloadAheadCount,
+    setDownloadAheadCount,
+    enableNsfw,
+    setEnableNsfw,
     suwayomiUrl,
     suwayomiStatus,
     saveSuwayomiUrl,
     checkSuwayomi,
+    clearHistory,
     setTab,
     setBrowseTab,
     setBrowseView,
+    setMoreSection,
     showToast,
   } = useAppStore();
 
@@ -283,7 +361,10 @@ function SettingsView({ onBack }: { onBack: () => void }) {
   const [testing, setTesting] = useState(false);
 
   useEffect(() => {
-    void api.getSuwayomiUrl().then((u) => setUrlDraft(u));
+    void api
+      .getSuwayomiUrl()
+      .then((u) => setUrlDraft(u))
+      .catch(() => {});
     void checkSuwayomi();
   }, [checkSuwayomi]);
 
@@ -351,13 +432,56 @@ function SettingsView({ onBack }: { onBack: () => void }) {
             </h2>
 
             {section === "appearance" && (
-              <label className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
-                <span className="text-sm text-[#E1E3E3]">{t("language")}</span>
-                <select className={selectCls} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-                  <option value="en">English</option>
-                  <option value="ar">العربية</option>
-                </select>
-              </label>
+              <>
+                <label className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">{t("language")}</span>
+                  <select className={selectCls} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+                    <option value="en">English</option>
+                    <option value="ar">العربية</option>
+                  </select>
+                </label>
+                <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">Theme</span>
+                  <span className="rounded-full bg-[#18544E] px-3 py-1 text-xs font-medium text-[#4FD8EB]">
+                    Material 3 Dark Teal
+                  </span>
+                </div>
+              </>
+            )}
+
+            {section === "library" && (
+              <>
+                <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <div>
+                    <p className="text-sm text-[#E1E3E3]">{t("downloadedOnly")}</p>
+                    <p className="text-xs text-[#899391]">{t("downloadedOnlySummary")}</p>
+                  </div>
+                  <Switch checked={downloadedOnly} onChange={setDownloadedOnly} />
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">Show unread count badge</span>
+                  <Switch checked={showUnreadBadge} onChange={setShowUnreadBadge} />
+                </div>
+                <label className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">{t("sort")}</span>
+                  <select
+                    className={selectCls}
+                    value={librarySort}
+                    onChange={(e) => setLibrarySort(e.target.value as LibrarySort)}
+                  >
+                    <option value="title">{t("sortAlpha")}</option>
+                    <option value="unread">{t("sortUnread")}</option>
+                    <option value="added">{t("sortAdded")}</option>
+                  </select>
+                </label>
+                <button
+                  onClick={() => setMoreSection("categories")}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm text-[#E1E3E3] hover:bg-[#202626]"
+                >
+                  <span>{t("editCategories")}</span>
+                  <ChevronRight className="size-4 text-[#899391] rtl:rotate-180" />
+                </button>
+              </>
             )}
 
             {section === "reader" && (
@@ -386,7 +510,55 @@ function SettingsView({ onBack }: { onBack: () => void }) {
                     <option value="original">{t("fitOriginal")}</option>
                   </select>
                 </label>
+                <p className="rounded-xl border border-white/5 bg-[#1A1F1F] p-4 text-xs text-[#899391]">
+                  {t("shortcuts")}
+                </p>
               </>
+            )}
+
+            {section === "downloads" && (
+              <>
+                <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">Auto-download new chapters</span>
+                  <Switch checked={autoDownloadNewChapters} onChange={setAutoDownloadNewChapters} />
+                </div>
+                <label className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">Download ahead while reading</span>
+                  <select
+                    className={selectCls}
+                    value={downloadAheadCount}
+                    onChange={(e) => setDownloadAheadCount(Number(e.target.value))}
+                  >
+                    <option value={0}>None</option>
+                    <option value={2}>2 chapters</option>
+                    <option value={3}>3 chapters</option>
+                    <option value={5}>5 chapters</option>
+                  </select>
+                </label>
+                <button
+                  onClick={() => setMoreSection("downloads")}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm text-[#E1E3E3] hover:bg-[#202626]"
+                >
+                  <span>{t("downloadQueue")}</span>
+                  <ChevronRight className="size-4 text-[#899391] rtl:rotate-180" />
+                </button>
+              </>
+            )}
+
+            {section === "tracking" && (
+              <div className="space-y-2">
+                {["MyAnimeList", "AniList", "Kitsu"].map((name) => (
+                  <div
+                    key={name}
+                    className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3"
+                  >
+                    <span className="text-sm font-medium text-[#E1E3E3]">{name}</span>
+                    <span className="rounded-full bg-[#202626] px-2.5 py-0.5 text-xs text-[#899391]">
+                      Desktop tracker
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
 
             {section === "browse" && (
@@ -435,6 +607,11 @@ function SettingsView({ onBack }: { onBack: () => void }) {
                   )}
                 </div>
 
+                <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <span className="text-sm text-[#E1E3E3]">Show 18+ extensions</span>
+                  <Switch checked={enableNsfw} onChange={setEnableNsfw} />
+                </div>
+
                 <button
                   onClick={() => {
                     setTab("browse");
@@ -452,42 +629,80 @@ function SettingsView({ onBack }: { onBack: () => void }) {
               </div>
             )}
 
-            {section === "library" && (
-              <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
-                <div>
-                  <p className="text-sm text-[#E1E3E3]">{t("downloadedOnly")}</p>
-                  <p className="text-xs text-[#899391]">{t("downloadedOnlySummary")}</p>
-                </div>
-                <Switch checked={downloadedOnly} onChange={setDownloadedOnly} />
+            {section === "storage" && (
+              <div className="space-y-3">
+                <button
+                  onClick={() => {
+                    void api
+                      .clearImageCache()
+                      .then(() => showToast(t("cacheCleared")))
+                      .catch((e) => showToast(String(e)));
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm font-medium text-[#4FD8EB] hover:bg-[#202626]"
+                >
+                  <span>{t("clearImageCache")}</span>
+                  <Trash2 className="size-4" />
+                </button>
+                <button
+                  onClick={() => {
+                    void exportLibraryBackup()
+                      .then(() => showToast("Backup exported"))
+                      .catch((e) => showToast(String(e)));
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm font-medium text-[#E1E3E3] hover:bg-[#202626]"
+                >
+                  <span>Export library backup (JSON)</span>
+                  <Download className="size-4 text-[#4FD8EB]" />
+                </button>
               </div>
             )}
 
             {section === "security" && (
-              <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
-                <div>
-                  <p className="text-sm text-[#E1E3E3]">{t("incognitoMode")}</p>
-                  <p className="text-xs text-[#899391]">{t("incognitoModeSummary")}</p>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3">
+                  <div>
+                    <p className="text-sm text-[#E1E3E3]">{t("incognitoMode")}</p>
+                    <p className="text-xs text-[#899391]">{t("incognitoModeSummary")}</p>
+                  </div>
+                  <Switch checked={incognitoMode} onChange={setIncognitoMode} />
                 </div>
-                <Switch checked={incognitoMode} onChange={setIncognitoMode} />
+                <button
+                  onClick={() => {
+                    void clearHistory().then(() => showToast(t("clearHistory")));
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm font-medium text-[#F28B82] hover:bg-[#202626]"
+                >
+                  <span>{t("clearHistory")}</span>
+                  <Trash2 className="size-4" />
+                </button>
               </div>
             )}
 
-            {(section === "storage" || section === "advanced") && (
-              <button
-                onClick={async () => {
-                  await api.clearImageCache();
-                  showToast(t("cacheCleared"));
-                }}
-                className="rounded-xl border border-white/10 bg-[#1A1F1F] px-4 py-3 text-sm font-medium text-[#4FD8EB] hover:bg-[#202626]"
-              >
-                {t("clearImageCache")}
-              </button>
-            )}
-
-            {(section === "downloads" || section === "tracking") && (
-              <p className="rounded-xl border border-white/5 bg-[#1A1F1F] p-4 text-sm text-[#899391]">
-                {sections.find((s) => s.id === section)?.summary}
-              </p>
+            {section === "advanced" && (
+              <div className="space-y-3">
+                <button
+                  onClick={() => {
+                    void api
+                      .clearImageCache()
+                      .then(() => showToast(t("cacheCleared")))
+                      .catch((e) => showToast(String(e)));
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm font-medium text-[#4FD8EB] hover:bg-[#202626]"
+                >
+                  <span>{t("clearImageCache")}</span>
+                  <Trash2 className="size-4" />
+                </button>
+                <button
+                  onClick={() => {
+                    localStorage.removeItem("mihon-desktop-settings");
+                    showToast("UI preferences reset");
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3 text-sm font-medium text-[#E1E3E3] hover:bg-[#202626]"
+                >
+                  <span>Reset UI preferences</span>
+                  <RefreshCw className="size-4 text-[#4FD8EB]" />
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -504,54 +719,31 @@ export default function MorePage() {
   const {
     downloadedOnly,
     incognitoMode,
-    downloadQueue,
+    downloadQueue: rawQueue,
     moreSection,
     setDownloadedOnly,
     setIncognitoMode,
     setMoreSection,
-    showToast,
   } = useAppStore();
+
+  const downloadQueue = rawQueue ?? [];
 
   if (moreSection === "downloads") return <DownloadQueueView onBack={() => setMoreSection("root")} />;
   if (moreSection === "categories") return <CategoriesView onBack={() => setMoreSection("root")} />;
   if (moreSection === "stats") return <StatisticsView onBack={() => setMoreSection("root")} />;
+  if (moreSection === "storage") return <DataStorageView onBack={() => setMoreSection("root")} />;
   if (moreSection === "settings") return <SettingsView onBack={() => setMoreSection("root")} />;
 
-  if (moreSection === "storage") {
+  if (moreSection === "support" || moreSection === "about" || moreSection === "help") {
+    const title =
+      moreSection === "support" ? t("supportUs") : moreSection === "about" ? t("about") : t("help");
     return (
       <div className="flex h-full flex-col bg-[#111414]">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
           <button onClick={() => setMoreSection("root")} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
             <ArrowLeft className="size-5 rtl:rotate-180" />
           </button>
-          <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("dataAndStorage")}</h1>
-        </header>
-        <div className="max-w-xl space-y-3 p-6">
-          <button
-            onClick={async () => {
-              await api.clearImageCache();
-              showToast(t("cacheCleared"));
-            }}
-            className="flex w-full items-center justify-between rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3.5 text-sm font-medium text-[#E1E3E3] hover:bg-[#202626]"
-          >
-            <span>{t("clearImageCache")}</span>
-            <Trash2 className="size-4 text-[#4FD8EB]" />
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (moreSection === "about" || moreSection === "help") {
-    return (
-      <div className="flex h-full flex-col bg-[#111414]">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
-          <button onClick={() => setMoreSection("root")} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
-            <ArrowLeft className="size-5 rtl:rotate-180" />
-          </button>
-          <h1 className="text-lg font-semibold text-[#E1E3E3]">
-            {moreSection === "about" ? t("about") : t("help")}
-          </h1>
+          <h1 className="text-lg font-semibold text-[#E1E3E3]">{title}</h1>
         </header>
         <div className="max-w-lg space-y-4 p-6">
           <div className="flex items-center gap-4">
@@ -561,7 +753,17 @@ export default function MorePage() {
               <p className="text-xs text-[#899391]">v0.1.0 · Tauri v2 + Rust</p>
             </div>
           </div>
-          <p className="text-sm text-[#899391]">{t("shortcuts")}</p>
+          {moreSection === "support" ? (
+            <p className="text-sm text-[#899391]">
+              Support the official Mihon project at{" "}
+              <a href="https://mihon.app/support" target="_blank" rel="noreferrer" className="text-[#4FD8EB] underline">
+                mihon.app/support
+              </a>
+              .
+            </p>
+          ) : (
+            <p className="text-sm text-[#899391]">{t("shortcuts")}</p>
+          )}
         </div>
       </div>
     );
@@ -640,7 +842,7 @@ export default function MorePage() {
         {/* Settings / Support / About / Help */}
         <div className="py-1">
           {navRow(t("settings"), Settings, () => setMoreSection("settings"))}
-          {navRow(t("supportUs"), HeartHandshake, () => showToast("https://mihon.app/support"))}
+          {navRow(t("supportUs"), HeartHandshake, () => setMoreSection("support"))}
           {navRow(t("about"), Info, () => setMoreSection("about"))}
           {navRow(t("help"), HelpCircle, () => setMoreSection("help"))}
         </div>
@@ -648,4 +850,3 @@ export default function MorePage() {
     </div>
   );
 }
-

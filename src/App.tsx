@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Sidebar from "./components/Sidebar";
 import BrowsePage from "./pages/BrowsePage";
 import HistoryPage from "./pages/HistoryPage";
@@ -16,12 +17,18 @@ export default function App() {
     reader,
     selectedMangaId,
     activeTab,
+    browseView,
+    moreSection,
     error,
     toast,
     clearError,
     clearToast,
     loadLibrary,
     loadCategories,
+    closeReader,
+    closeManga,
+    setBrowseView,
+    setMoreSection,
   } = useAppStore();
 
   // Keep <html dir/lang> in sync so Tailwind's logical/rtl: utilities follow the language.
@@ -41,10 +48,14 @@ export default function App() {
     return () => clearTimeout(id);
   }, [toast, clearToast]);
 
+  const resetKey = `${activeTab}:${selectedMangaId ?? ""}:${browseView.kind}:${moreSection}`;
+
   if (reader) {
     return (
       <div className="h-full bg-black">
-        <ReaderPage />
+        <ErrorBoundary resetKey={`reader:${reader.chapter.id}`} onReset={() => void closeReader()}>
+          <ReaderPage />
+        </ErrorBoundary>
         <ErrorBanner error={error} onClose={clearError} />
       </div>
     );
@@ -69,7 +80,16 @@ export default function App() {
     <div className="flex h-full bg-[#111414]">
       <Sidebar />
       <main className="relative min-w-0 flex-1">
-        {main}
+        <ErrorBoundary
+          resetKey={resetKey}
+          onReset={() => {
+            if (selectedMangaId !== null) closeManga();
+            else if (activeTab === "browse") setBrowseView({ kind: "tabs" });
+            else if (activeTab === "more") setMoreSection("root");
+          }}
+        >
+          {main}
+        </ErrorBoundary>
         <ErrorBanner error={error} onClose={clearError} />
         <ToastBanner toast={toast} />
       </main>

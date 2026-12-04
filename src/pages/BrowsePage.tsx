@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpDown,
-  Check,
   Copy,
   Download,
   FolderPlus,
@@ -155,7 +154,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                   )}
                   <button
                     onClick={() => {
-                      void navigator.clipboard?.writeText(r.indexUrl);
+                      void navigator.clipboard?.writeText(r.indexUrl).catch(() => {});
                       showToast(t("copiedUrl"));
                     }}
                     className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
@@ -616,46 +615,12 @@ function SourceBrowseView({
 // Main Browse Page (Sources | Extensions | Migrate)
 // ============================================================================
 export default function BrowsePage() {
-  const t = useT();
-  const {
-    sources,
-    library,
-    browseTab,
-    browseView,
-    pinnedSourceIds,
-    disabledSourceIds,
-    disabledLanguages,
-    extensionsPayload,
-    loading,
-    setBrowseTab,
-    setBrowseView,
-    loadSources,
-    loadExtensions,
-    installExtension,
-    uninstallExtension,
-    togglePinSource,
-    toggleLanguageEnabled,
-    showToast,
-  } = useAppStore();
-
-  const [extSearchOpen, setExtSearchOpen] = useState(false);
-  const [extQuery, setExtQuery] = useState("");
-  const [extMenuOpen, setExtMenuOpen] = useState(false);
-  const [extFilterOpen, setExtFilterOpen] = useState(false);
-  const [selectedExt, setSelectedExt] = useState<ExtensionItem | null>(null);
-  const [migrateSort, setMigrateSort] = useState<"alpha" | "count">("alpha");
-  const [migrateAsc, setMigrateAsc] = useState(true);
-  const [selectedMigrateSource, setSelectedMigrateSource] = useState<string | null>(null);
+  const { browseView, setBrowseView, loadSources } = useAppStore();
 
   useEffect(() => {
     void loadSources();
   }, [loadSources]);
 
-  useEffect(() => {
-    if (browseTab === "extensions") void loadExtensions();
-  }, [browseTab, loadExtensions]);
-
-  // Sub-views
   if (browseView.kind === "stores") {
     return <ExtensionStoresView onBack={() => setBrowseView({ kind: "tabs" })} />;
   }
@@ -679,6 +644,49 @@ export default function BrowsePage() {
       />
     );
   }
+
+  return <BrowseTabsView />;
+}
+
+function BrowseTabsView() {
+  const t = useT();
+  const {
+    sources: rawSources,
+    library: rawLibrary,
+    browseTab,
+    pinnedSourceIds: rawPinned,
+    disabledSourceIds: rawDisabledSrc,
+    disabledLanguages: rawDisabledLangs,
+    extensionsPayload,
+    loading,
+    setBrowseTab,
+    setBrowseView,
+    loadExtensions,
+    installExtension,
+    uninstallExtension,
+    togglePinSource,
+    toggleLanguageEnabled,
+    showToast,
+  } = useAppStore();
+
+  const sources = rawSources ?? [];
+  const library = rawLibrary ?? [];
+  const pinnedSourceIds = rawPinned ?? [];
+  const disabledSourceIds = rawDisabledSrc ?? [];
+  const disabledLanguages = rawDisabledLangs ?? [];
+
+  const [extSearchOpen, setExtSearchOpen] = useState(false);
+  const [extQuery, setExtQuery] = useState("");
+  const [extMenuOpen, setExtMenuOpen] = useState(false);
+  const [extFilterOpen, setExtFilterOpen] = useState(false);
+  const [selectedExt, setSelectedExt] = useState<ExtensionItem | null>(null);
+  const [migrateSort, setMigrateSort] = useState<"alpha" | "count">("alpha");
+  const [migrateAsc, setMigrateAsc] = useState(true);
+  const [selectedMigrateSource, setSelectedMigrateSource] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (browseTab === "extensions") void loadExtensions();
+  }, [browseTab, loadExtensions]);
 
   // ---- Sources Tab Data ----
   const visibleSources = sources.filter(
@@ -1213,7 +1221,6 @@ function SourceRow({
           pinned ? "text-[#4FD8EB]" : "text-[#899391]"
         }`}
       >
-        {pinned ? <Check className="size-4 hidden" /> : null}
         <Pin className={`size-4 ${pinned ? "fill-current" : ""}`} />
       </button>
     </div>

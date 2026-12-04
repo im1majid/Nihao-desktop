@@ -32,10 +32,10 @@ function dayHeader(ts: number | null, lang: Language, t: ReturnType<typeof useT>
 export default function UpdatesPage() {
   const t = useT();
   const {
-    updates,
+    updates: rawUpdates,
     lastLibraryUpdate,
     refreshing,
-    downloadQueue,
+    downloadQueue: rawQueue,
     language,
     loadUpdates,
     loadLastLibraryUpdate,
@@ -44,6 +44,9 @@ export default function UpdatesPage() {
     queueDownload,
     showToast,
   } = useAppStore();
+
+  const updates = rawUpdates ?? [];
+  const downloadQueue = rawQueue ?? [];
 
   const [grouped, setGrouped] = useState(true);
 
