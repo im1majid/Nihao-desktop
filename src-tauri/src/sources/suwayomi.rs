@@ -26,6 +26,17 @@ fn safe_segment(s: &str) -> AppResult<&str> {
     }
 }
 
+async fn ensure_ok(resp: reqwest::Response) -> AppResult<reqwest::Response> {
+    if resp.status().is_success() {
+        return Ok(resp);
+    }
+    let status = resp.status();
+    let url = resp.url().clone();
+    let body = resp.text().await.unwrap_or_default();
+    let preview: String = body.chars().take(500).collect();
+    Err(AppError::Source(format!("Suwayomi HTTP {status} ({url}): {preview}")))
+}
+
 #[derive(Clone)]
 pub struct SuwayomiBridge {
     http: reqwest::Client,
@@ -69,8 +80,8 @@ impl SuwayomiBridge {
             .timeout(timeout)
             .send()
             .await
-            .map_err(|e| AppError::Source(format!("Suwayomi-Server unreachable at {}: {e}", self.base)))?
-            .error_for_status()?;
+            .map_err(|e| AppError::Source(format!("Suwayomi-Server unreachable at {}: {e}", self.base)))?;
+        let r = ensure_ok(r).await?;
         Ok(r.json::<Value>().await?)
     }
 
@@ -126,33 +137,61 @@ impl SuwayomiBridge {
     }
 
     /// Installs an extension. With an `.apk` URL (from a Mihon store) the file is downloaded
-    /// here and uploaded to Suwayomi; otherwise Suwayomi installs from its own repository.
+    /// here, verified as a valid APK/ZIP, and uploaded to Suwayomi; otherwise Suwayomi installs
+    /// from its own repository.
     pub async fn install_extension(&self, pkg_name: &str, apk_url: Option<&str>) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
         let Some(apk) = apk_url.filter(|u| u.starts_with("http")) else {
             self.get_json(&format!("/api/v1/extension/install/{pkg}"), &[], LONG).await?;
             return Ok(());
         };
-        let bytes = self.http.get(apk).timeout(LONG).send().await?.error_for_status()?.bytes().await?;
+        let dl = self
+            .http
+            .get(apk)
+            .timeout(LONG)
+            .send()
+            .await
+            .map_err(|e| AppError::Source(format!("Failed to download APK from {apk}: {e}")))?;
+        let status = dl.status();
+        let bytes = dl.bytes().await?;
+        if !status.is_success() || !bytes.starts_with(b"PK\x03\x04") {
+            let preview: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
+            return Err(AppError::Source(format!(
+                "Invalid APK downloaded from {apk} (HTTP {status}): {preview}"
+            )));
+        }
+
+        let apk_filename = apk
+            .split(['?', '#'])
+            .next()
+            .and_then(|u| u.rsplit('/').next())
+            .filter(|name| {
+                name.ends_with(".apk")
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            })
+            .map(String::from)
+            .unwrap_or_else(|| format!("{pkg}.apk"));
+
         let boundary = "----mihondesktopboundary7MA4YWxkTrZu0gW";
         let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 256);
         body.extend_from_slice(
             format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{pkg}.apk\"\r\nContent-Type: application/vnd.android.package-archive\r\n\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{apk_filename}\"\r\nContent-Type: application/vnd.android.package-archive\r\n\r\n"
             )
             .as_bytes(),
         );
         body.extend_from_slice(&bytes);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-        self.http
+        let resp = self
+            .http
             .post(format!("{}/api/v1/extension/install", self.base))
             .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
             .timeout(LONG)
             .body(body)
             .send()
             .await
-            .map_err(|e| AppError::Source(format!("Suwayomi-Server unreachable: {e}")))?
-            .error_for_status()?;
+            .map_err(|e| AppError::Source(format!("Suwayomi-Server unreachable: {e}")))?;
+        ensure_ok(resp).await?;
         Ok(())
     }
 
@@ -169,26 +208,28 @@ impl SuwayomiBridge {
             "query": "mutation($repos: [String!]!) { setSettings(input: { settings: { extensionRepos: $repos } }) { settings { extensionRepos } } }",
             "variables": { "repos": repo_urls }
         });
-        self.http
+        let r1 = self
+            .http
             .post(&endpoint)
             .timeout(LONG)
             .json(&set_payload)
             .send()
             .await
-            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?
-            .error_for_status()?;
+            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?;
+        ensure_ok(r1).await?;
 
         let fetch_payload = serde_json::json!({
             "query": "mutation { fetchExtensions(input: {}) { extensions { pkgName } } }"
         });
-        self.http
+        let r2 = self
+            .http
             .post(&endpoint)
             .timeout(LONG)
             .json(&fetch_payload)
             .send()
             .await
-            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?
-            .error_for_status()?;
+            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?;
+        ensure_ok(r2).await?;
         Ok(())
     }
 

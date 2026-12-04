@@ -132,7 +132,11 @@ impl SuwayomiProcessManager {
             let jar_path = dir.join("bin").join("Suwayomi-Server.jar");
 
             let mut cmd = Command::new(&java_exe);
-            cmd.arg(format!("-Dsuwayomi.tachidesk.config.server.rootDir={}", data_dir.display()))
+            cmd.arg("-XX:+UnlockDiagnosticVMOptions")
+                .arg("-XX:-BytecodeVerificationRemote")
+                .arg("-XX:-BytecodeVerificationLocal")
+                .arg("--add-exports=java.desktop/sun.awt=ALL-UNNAMED")
+                .arg(format!("-Dsuwayomi.tachidesk.config.server.rootDir={}", data_dir.display()))
                 .arg("-Djava.awt.headless=true")
                 .arg("-jar")
                 .arg(&jar_path)
