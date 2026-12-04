@@ -82,6 +82,7 @@ pub struct HistoryEntry {
     pub chapter_number: f64,
     pub read_at: Option<i64>,
     pub read_duration: i64,
+    pub in_library: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -116,5 +117,100 @@ pub struct SourceInfo {
     pub name: String,
     pub lang: String,
     pub is_local: bool,
+    pub icon_url: Option<String>,
+    pub is_suwayomi: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionRepo {
+    pub id: i64,
+    pub base_url: String,
+    pub index_url: String,
+    pub name: String,
+    pub short_name: Option<String>,
+    pub website: String,
+    pub discord: Option<String>,
+    pub signing_key: String,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionSourceEntry {
+    pub id: i64,
+    pub name: String,
+    pub lang: String,
+    pub base_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionItem {
+    pub name: String,
+    pub pkg_name: String,
+    pub apk_url: String,
+    pub icon_url: String,
+    pub version_name: String,
+    pub version_code: i64,
+    pub lang: String,
+    pub nsfw: bool,
+    pub is_mixed: bool,
+    pub repo_name: String,
+    pub installed: bool,
+    pub has_update: bool,
+    pub sources: Vec<ExtensionSourceEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsPayload {
+    pub installed: Vec<ExtensionItem>,
+    pub available: Vec<ExtensionItem>,
+    pub suwayomi_connected: bool,
+    /// Per-store fetch failures, so the UI can say why a store is empty.
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMangaItem {
+    pub source_id: String,
+    pub url: String,
+    pub title: String,
+    pub cover: Option<String>,
+    pub in_library: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalSearchResult {
+    pub source_id: String,
+    pub source_name: String,
+    pub lang: String,
+    pub items: Vec<RemoteMangaItem>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuwayomiStatus {
+    pub connected: bool,
+    pub url: String,
+    pub version: Option<String>,
+    pub extension_count: usize,
+    pub source_count: usize,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryStats {
+    pub manga_count: i64,
+    pub chapter_count: i64,
+    pub read_count: i64,
+    pub unread_count: i64,
+    pub total_read_duration_secs: i64,
+    pub local_count: i64,
 }
 

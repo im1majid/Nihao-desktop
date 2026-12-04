@@ -52,6 +52,10 @@ impl PageCache {
         self.inner.insert(key, value).await;
     }
 
+    pub fn clear(&self) {
+        self.inner.invalidate_all();
+    }
+
     /// Returns the cached value or loads it once (concurrent callers coalesce).
     pub async fn get_or_try_load<F>(&self, key: String, loader: F) -> AppResult<CachedImage>
     where

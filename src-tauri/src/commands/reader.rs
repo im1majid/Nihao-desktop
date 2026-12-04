@@ -29,13 +29,21 @@ pub async fn update_progress(
     chapter_id: i64,
     page: i64,
     duration_secs: Option<i64>,
+    incognito: Option<bool>,
 ) -> AppResult<()> {
     if page < 0 {
         return Err(AppError::InvalidInput("page must be >= 0".into()));
     }
-    state
-        .db
-        .with(|c| queries::update_chapter_progress(c, chapter_id, page, duration_secs.unwrap_or(0).clamp(0, 86_400)))
+    let record_history = !incognito.unwrap_or(false);
+    state.db.with(|c| {
+        queries::update_chapter_progress(
+            c,
+            chapter_id,
+            page,
+            duration_secs.unwrap_or(0).clamp(0, 86_400),
+            record_history,
+        )
+    })
 }
 
 #[tauri::command]

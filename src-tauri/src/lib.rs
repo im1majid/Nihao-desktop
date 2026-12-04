@@ -2,11 +2,12 @@ mod cache;
 mod commands;
 mod db;
 mod error;
+mod extensions;
 mod models;
 mod sources;
 
 use cache::PageCache;
-use commands::{library, reader};
+use commands::{extensions as ext_cmds, library, reader};
 use db::{queries, Db};
 use error::{AppError, AppResult};
 use sources::SourceRegistry;
@@ -17,6 +18,7 @@ pub struct AppState {
     pub db: Arc<Db>,
     pub sources: Arc<SourceRegistry>,
     pub cache: PageCache,
+    pub http: reqwest::Client,
 }
 
 struct Served {
@@ -87,10 +89,19 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let http = reqwest::Client::builder()
+                .user_agent("MihonDesktop/0.1.0")
+                .build()?;
+            let db = Arc::new(Db::open(&dir.join("mihon.db"))?);
+            let sources = Arc::new(SourceRegistry::new(http.clone()));
+            if let Ok(Some(saved_url)) = db.with(|c| queries::get_setting(c, "suwayomi_url")) {
+                let _ = sources.set_suwayomi_url(&saved_url);
+            }
             app.manage(AppState {
-                db: Arc::new(Db::open(&dir.join("mihon.db"))?),
-                sources: Arc::new(SourceRegistry::new()),
+                db,
+                sources,
                 cache: PageCache::new(),
+                http,
             });
             Ok(())
         })
@@ -111,15 +122,35 @@ pub fn run() {
             library::toggle_favorite,
             library::get_categories,
             library::create_category,
+            library::delete_category,
+            library::rename_category,
             library::set_manga_categories,
             library::get_history,
+            library::delete_history_entry,
+            library::clear_history,
             library::get_updates,
             library::get_sources,
+            library::get_library_stats,
+            library::get_last_library_update,
+            library::refresh_library,
+            library::clear_image_cache,
             reader::get_chapters,
             reader::get_chapter_pages,
             reader::update_progress,
             reader::toggle_chapter_bookmark,
             reader::mark_chapter_read,
+            ext_cmds::get_extension_repos,
+            ext_cmds::add_extension_repo,
+            ext_cmds::delete_extension_repo,
+            ext_cmds::fetch_extensions,
+            ext_cmds::install_extension,
+            ext_cmds::uninstall_extension,
+            ext_cmds::get_suwayomi_url,
+            ext_cmds::set_suwayomi_url,
+            ext_cmds::check_suwayomi_status,
+            ext_cmds::browse_source,
+            ext_cmds::global_search,
+            ext_cmds::open_remote_manga,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mihon Desktop");

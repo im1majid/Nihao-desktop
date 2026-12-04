@@ -71,3 +71,21 @@ CREATE TABLE IF NOT EXISTS history (
 CREATE INDEX IF NOT EXISTS history_manga_id_index ON history(manga_id);
 CREATE INDEX IF NOT EXISTS history_read_at_index ON history(read_at);
 
+-- v2: extension stores (Mihon index.min.json repos) and key/value app settings.
+CREATE TABLE IF NOT EXISTS extension_repos (
+    id          INTEGER NOT NULL PRIMARY KEY,
+    base_url    TEXT    NOT NULL UNIQUE,
+    index_url   TEXT    NOT NULL,
+    name        TEXT    NOT NULL,
+    short_name  TEXT,
+    website     TEXT    NOT NULL DEFAULT '',
+    discord     TEXT,
+    signing_key TEXT    NOT NULL DEFAULT '',
+    added_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+

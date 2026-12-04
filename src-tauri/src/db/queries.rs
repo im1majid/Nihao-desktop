@@ -157,16 +157,19 @@ pub fn upsert_manga(conn: &mut Connection, source_id: &str, m: &ScannedManga, fa
             params![id, c.url, c.name, c.chapter_number, c.date_upload, c.order],
         )?;
     }
-    // Drop chapters that vanished from disk.
-    let keep: std::collections::HashSet<&str> = m.chapters.iter().map(|c| c.url.as_str()).collect();
-    let existing: Vec<(i64, String)> = {
-        let mut stmt = tx.prepare("SELECT id, url FROM chapters WHERE manga_id = ?")?;
-        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    for (cid, url) in existing {
-        if !keep.contains(url.as_str()) {
-            tx.execute("DELETE FROM chapters WHERE id = ?", [cid])?;
+    // Drop chapters that vanished from the source. An empty list (e.g. a failed or
+    // partial fetch) never wipes existing chapters.
+    if !m.chapters.is_empty() {
+        let keep: std::collections::HashSet<&str> = m.chapters.iter().map(|c| c.url.as_str()).collect();
+        let existing: Vec<(i64, String)> = {
+            let mut stmt = tx.prepare("SELECT id, url FROM chapters WHERE manga_id = ?")?;
+            let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for (cid, url) in existing {
+            if !keep.contains(url.as_str()) {
+                tx.execute("DELETE FROM chapters WHERE id = ?", [cid])?;
+            }
         }
     }
     tx.commit()?;
@@ -219,6 +222,7 @@ pub fn update_chapter_progress(
     chapter_id: i64,
     page: i64,
     duration_secs: i64,
+    record_history: bool,
 ) -> AppResult<()> {
     let chapter = get_chapter_by_id(conn, chapter_id)?;
     let finished = chapter.page_count > 0 && page >= chapter.page_count - 1;
@@ -227,7 +231,9 @@ pub fn update_chapter_progress(
         "UPDATE chapters SET last_page_read = ?1, read = (read OR ?2) WHERE id = ?3",
         params![page, finished, chapter_id],
     )?;
-    upsert_history(&tx, chapter_id, duration_secs)?;
+    if record_history {
+        upsert_history(&tx, chapter_id, duration_secs)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -306,7 +312,8 @@ pub fn set_manga_categories(conn: &mut Connection, manga_id: i64, category_ids: 
 
 pub fn get_history(conn: &Connection, limit: i64) -> AppResult<Vec<HistoryEntry>> {
     let mut stmt = conn.prepare(
-        "SELECT h.id, h.manga_id, m.title, h.chapter_id, c.name, c.chapter_number, h.read_at, h.read_duration
+        "SELECT h.id, h.manga_id, m.title, h.chapter_id, c.name, c.chapter_number, h.read_at, h.read_duration,
+                m.favorite_at IS NOT NULL
          FROM history h
          JOIN mangas m ON m.id = h.manga_id
          JOIN chapters c ON c.id = h.chapter_id
@@ -323,9 +330,128 @@ pub fn get_history(conn: &Connection, limit: i64) -> AppResult<Vec<HistoryEntry>
             chapter_number: r.get(5)?,
             read_at: r.get(6)?,
             read_duration: r.get(7)?,
+            in_library: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn delete_history_entry(conn: &Connection, id: i64) -> AppResult<()> {
+    conn.execute("DELETE FROM history WHERE id = ?", [id])?;
+    Ok(())
+}
+
+pub fn clear_history(conn: &Connection) -> AppResult<()> {
+    conn.execute("DELETE FROM history", [])?;
+    Ok(())
+}
+
+pub fn delete_category(conn: &Connection, id: i64) -> AppResult<()> {
+    if id <= 0 {
+        return Err(AppError::InvalidInput("system category can't be deleted".into()));
+    }
+    conn.execute("DELETE FROM categories WHERE id = ?", [id])?;
+    Ok(())
+}
+
+pub fn rename_category(conn: &Connection, id: i64, name: &str) -> AppResult<()> {
+    let name = name.trim();
+    if id <= 0 || name.is_empty() || name.chars().count() > 64 {
+        return Err(AppError::InvalidInput("invalid category".into()));
+    }
+    conn.execute("UPDATE categories SET name = ?1 WHERE id = ?2", params![name, id])?;
+    Ok(())
+}
+
+pub fn get_library_stats(conn: &Connection) -> AppResult<LibraryStats> {
+    let count = |sql: &str| -> rusqlite::Result<i64> { conn.query_row(sql, [], |r| r.get(0)) };
+    Ok(LibraryStats {
+        manga_count: count("SELECT COUNT(*) FROM mangas WHERE favorite_at IS NOT NULL")?,
+        chapter_count: count(
+            "SELECT COUNT(*) FROM chapters c JOIN mangas m ON m.id = c.manga_id WHERE m.favorite_at IS NOT NULL",
+        )?,
+        read_count: count(
+            "SELECT COUNT(*) FROM chapters c JOIN mangas m ON m.id = c.manga_id WHERE m.favorite_at IS NOT NULL AND c.read = 1",
+        )?,
+        unread_count: count(
+            "SELECT COUNT(*) FROM chapters c JOIN mangas m ON m.id = c.manga_id WHERE m.favorite_at IS NOT NULL AND c.read = 0",
+        )?,
+        total_read_duration_secs: count("SELECT COALESCE(SUM(read_duration), 0) FROM history")?,
+        local_count: count("SELECT COUNT(*) FROM mangas WHERE favorite_at IS NOT NULL AND source_id = 'local'")?,
+    })
+}
+
+// ---------- settings / extension repos ----------
+
+pub fn get_setting(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row("SELECT value FROM app_settings WHERE key = ?", [key], |r| r.get(0))
+        .optional()?)
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO app_settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+fn map_repo(r: &Row) -> rusqlite::Result<ExtensionRepo> {
+    Ok(ExtensionRepo {
+        id: r.get(0)?,
+        base_url: r.get(1)?,
+        index_url: r.get(2)?,
+        name: r.get(3)?,
+        short_name: r.get(4)?,
+        website: r.get(5)?,
+        discord: r.get(6)?,
+        signing_key: r.get(7)?,
+        added_at: r.get(8)?,
+    })
+}
+
+pub fn get_extension_repos(conn: &Connection) -> AppResult<Vec<ExtensionRepo>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, base_url, index_url, name, short_name, website, discord, signing_key, added_at
+         FROM extension_repos ORDER BY name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], map_repo)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn insert_extension_repo(conn: &Connection, repo: &ExtensionRepo) -> AppResult<ExtensionRepo> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM extension_repos WHERE base_url = ?)",
+        [&repo.base_url],
+        |r| r.get(0),
+    )?;
+    if exists {
+        return Err(AppError::InvalidInput("this extension store is already added".into()));
+    }
+    conn.execute(
+        "INSERT INTO extension_repos(base_url, index_url, name, short_name, website, discord, signing_key, added_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![repo.base_url, repo.index_url, repo.name, repo.short_name, repo.website, repo.discord, repo.signing_key, now_secs()],
+    )?;
+    let id = conn.last_insert_rowid();
+    Ok(conn.query_row(
+        "SELECT id, base_url, index_url, name, short_name, website, discord, signing_key, added_at FROM extension_repos WHERE id = ?",
+        [id],
+        map_repo,
+    )?)
+}
+
+pub fn delete_extension_repo(conn: &Connection, id: i64) -> AppResult<()> {
+    conn.execute("DELETE FROM extension_repos WHERE id = ?", [id])?;
+    Ok(())
+}
+
+/// Ids of library membership for remote browse results: set of favorite urls of a source.
+pub fn favorite_urls(conn: &Connection, source_id: &str) -> AppResult<std::collections::HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT url FROM mangas WHERE source_id = ? AND favorite_at IS NOT NULL")?;
+    let rows = stmt.query_map([source_id], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn get_recent_updates(conn: &Connection, limit: i64) -> AppResult<Vec<UpdateEntry>> {

@@ -6,7 +6,7 @@ use std::{path::Path, sync::Mutex};
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// Bump when schema.sql changes; add a `if version < N { ... }` step in `migrate`.
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -35,7 +35,8 @@ impl Db {
 
 fn migrate(conn: &Connection) -> AppResult<()> {
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version < 1 {
+    // schema.sql is fully idempotent (IF NOT EXISTS), so it also upgrades v1 -> v2.
+    if version < SCHEMA_VERSION {
         conn.execute_batch(SCHEMA)?;
     }
     if version < SCHEMA_VERSION {

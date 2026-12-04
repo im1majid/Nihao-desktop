@@ -18,11 +18,11 @@
         "height": 820,
         "minWidth": 900,
         "minHeight": 600,
-        "backgroundColor": "#0b0d12"
+        "backgroundColor": "#111414"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' manga: http://manga.localhost https://manga.localhost data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      "csp": "default-src 'self'; img-src 'self' manga: http://manga.localhost https://manga.localhost https: http: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
     }
   },
   "bundle": {
