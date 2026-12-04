@@ -130,7 +130,7 @@ impl SuwayomiBridge {
     pub async fn install_extension(&self, pkg_name: &str, apk_url: Option<&str>) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
         let Some(apk) = apk_url.filter(|u| u.starts_with("http")) else {
-            self.get_json(&format!("/api/v1/extension/install/{pkg}"), &[], LONG).await.ok();
+            self.get_json(&format!("/api/v1/extension/install/{pkg}"), &[], LONG).await?;
             return Ok(());
         };
         let bytes = self.http.get(apk).timeout(LONG).send().await?.error_for_status()?.bytes().await?;

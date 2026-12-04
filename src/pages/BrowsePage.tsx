@@ -202,7 +202,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                 if (e.key === "Enter") void submit();
                 if (e.key === "Escape") setAddOpen(false);
               }}
-              placeholder="https://raw.githubusercontent.com/.../index.min.json"
+              placeholder="https://raw.githubusercontent.com/.../index.pb"
               className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#111414] px-3.5 py-2.5 text-sm text-[#E1E3E3] outline-none select-text focus:border-[#4FD8EB]"
             />
             {err && <p className="mt-2 text-xs text-[#F28B82]">{err}</p>}
