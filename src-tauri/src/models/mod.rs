@@ -1,0 +1,120 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manga {
+    pub id: i64,
+    pub source_id: String,
+    pub url: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub artist: Option<String>,
+    pub description: Option<String>,
+    pub genres: Vec<String>,
+    /// Mihon status codes: 0 unknown, 1 ongoing, 2 completed, 3 licensed,
+    /// 4 publishing finished, 5 cancelled, 6 on hiatus.
+    pub status: i32,
+    pub cover: Option<String>,
+    pub favorite: bool,
+    pub favorite_at: Option<i64>,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MangaWithCounts {
+    #[serde(flatten)]
+    pub manga: Manga,
+    pub unread_count: i64,
+    pub chapter_count: i64,
+    pub category_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chapter {
+    pub id: i64,
+    pub manga_id: i64,
+    pub url: String,
+    pub name: String,
+    pub chapter_number: f64,
+    pub date_upload: Option<i64>,
+    pub sort_order: i64,
+    pub read: bool,
+    pub bookmark: bool,
+    pub last_page_read: i64,
+    pub page_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub index: usize,
+    pub chapter_id: i64,
+    pub filename: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub sort_order: i64,
+    pub flags: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MangaDetail {
+    pub manga: MangaWithCounts,
+    pub chapters: Vec<Chapter>,
+    pub categories: Vec<Category>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub id: i64,
+    pub manga_id: i64,
+    pub manga_title: String,
+    pub chapter_id: i64,
+    pub chapter_name: String,
+    pub chapter_number: f64,
+    pub read_at: Option<i64>,
+    pub read_duration: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateEntry {
+    pub manga_id: i64,
+    pub manga_title: String,
+    pub chapter_id: i64,
+    pub chapter_name: String,
+    pub chapter_number: f64,
+    pub date_upload: Option<i64>,
+}
+
+/// Persisted by the frontend (localStorage); mirrored here as the shared contract.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderSettings {
+    /// "webtoon" | "rtl" | "ltr"
+    pub mode: String,
+    /// "width" | "height" | "original"
+    pub fit_mode: String,
+    /// "en" | "ar"
+    pub language: String,
+    pub preload_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceInfo {
+    pub id: String,
+    pub name: String,
+    pub lang: String,
+    pub is_local: bool,
+}
+
