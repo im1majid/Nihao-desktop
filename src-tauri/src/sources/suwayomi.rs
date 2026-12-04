@@ -185,11 +185,20 @@ impl SuwayomiBridge {
             .map(String::from)
             .unwrap_or_else(|| format!("{pkg}.apk"));
 
+        let operations = json!({
+            "query": "mutation($file: Upload!) { installExternalExtension(input: { extensionFile: $file }) { extension { pkgName isInstalled } } }",
+            "variables": { "file": null }
+        })
+        .to_string();
+        let map = r#"{"0":["variables.file"]}"#;
+
         let boundary = "----mihondesktopboundary7MA4YWxkTrZu0gW";
-        let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 256);
+        let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 512);
         body.extend_from_slice(
             format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{apk_filename}\"\r\nContent-Type: application/vnd.android.package-archive\r\n\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"operations\"\r\nContent-Type: application/json\r\n\r\n{operations}\r\n\
+                 --{boundary}\r\nContent-Disposition: form-data; name=\"map\"\r\nContent-Type: application/json\r\n\r\n{map}\r\n\
+                 --{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"{apk_filename}\"\r\nContent-Type: application/vnd.android.package-archive\r\n\r\n"
             )
             .as_bytes(),
         );
@@ -197,14 +206,22 @@ impl SuwayomiBridge {
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let resp = self
             .http
-            .post(format!("{}/api/v1/extension/install", self.base))
+            .post(format!("{}/api/graphql", self.base))
             .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
             .timeout(LONG)
             .body(body)
             .send()
             .await
             .map_err(|e| AppError::Source(format!("Suwayomi-Server unreachable: {e}")))?;
-        ensure_ok(resp).await?;
+        let resp = ensure_ok(resp).await?;
+        let v: Value = resp.json().await?;
+        if let Some(err_msg) = v["errors"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|e| e["message"].as_str())
+        {
+            return Err(AppError::Source(format!("Suwayomi GraphQL: {err_msg}")));
+        }
         Ok(())
     }
 
@@ -276,15 +293,12 @@ impl SuwayomiBridge {
                 a.iter()
                     .filter_map(|m| {
                         let id = m["id"].as_i64()?;
-                        let thumb = m["thumbnailUrl"]
-                            .as_str()
-                            .map(|u| self.abs(u))
-                            .unwrap_or_else(|| format!("{}/api/v1/manga/{id}/thumbnail", self.base));
+                        let thumb = m["thumbnailUrl"].as_str().map(|u| self.abs(u));
                         Some(RemoteMangaItem {
                             source_id: format!("{SUWAYOMI_PREFIX}{src}"),
                             url: id.to_string(),
                             title: m["title"].as_str()?.to_string(),
-                            cover: Some(thumb),
+                            cover: thumb,
                             in_library: false,
                         })
                     })
@@ -346,10 +360,7 @@ impl SuwayomiBridge {
             _ => 0,
         };
         let text = |k: &str| m[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-        let thumb = m["thumbnailUrl"]
-            .as_str()
-            .map(|u| self.abs(u))
-            .unwrap_or_else(|| format!("{}/api/v1/manga/{id}/thumbnail", self.base));
+        let thumb = m["thumbnailUrl"].as_str().map(|u| self.abs(u));
         Ok(ScannedManga {
             url: id.to_string(),
             title: text("title").unwrap_or_else(|| "Untitled".into()),
@@ -358,7 +369,7 @@ impl SuwayomiBridge {
             description: text("description"),
             genres: m["genre"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
             status,
-            cover: Some(thumb),
+            cover: thumb,
             chapters: self.chapters(manga_id).await?,
         })
     }
