@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Switch from "../components/Switch";
-import { api } from "../lib/tauri";
+import { api, getProxyUrl } from "../lib/tauri";
 import { useAppStore, useT } from "../store/useAppStore";
 import type {
   BrowseTab,
@@ -426,7 +426,7 @@ function GlobalSearchView({
                       >
                         <div className="relative aspect-[2/3] w-full bg-[#202626]">
                           {item.cover && (
-                            <img src={item.cover} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
+                            <img src={getProxyUrl(item.cover)} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
                           )}
                           {item.inLibrary && (
                             <span className="absolute start-1.5 top-1.5 rounded bg-[#4FD8EB] px-1.5 py-0.5 text-[10px] font-bold text-[#00363D]">
@@ -573,7 +573,7 @@ function SourceBrowseView({
                   <div className="relative aspect-[2/3] w-full bg-[#202626]">
                     {item.cover && (
                       <img
-                        src={item.cover}
+                        src={getProxyUrl(item.cover)}
                         alt={item.title}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"

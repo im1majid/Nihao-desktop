@@ -110,8 +110,9 @@ impl SuwayomiProcessManager {
     ) {
         let mgr = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
-            let probe_url = format!("{}/api/v1/source/list", base_url.trim_end_matches('/'));
-            if let Ok(resp) = http.get(&probe_url).timeout(Duration::from_secs(2)).send().await {
+            let probe_url = format!("{}/api/graphql", base_url.trim_end_matches('/'));
+            let probe_body = serde_json::json!({ "query": "{ aboutServer { version } }" });
+            if let Ok(resp) = http.post(&probe_url).json(&probe_body).timeout(Duration::from_secs(2)).send().await {
                 if resp.status().is_success() {
                     mgr.set_status("ready", None);
                     return;
@@ -172,7 +173,7 @@ impl SuwayomiProcessManager {
                     }
                 }
 
-                if let Ok(resp) = http.get(&probe_url).timeout(Duration::from_secs(2)).send().await {
+                if let Ok(resp) = http.post(&probe_url).json(&probe_body).timeout(Duration::from_secs(2)).send().await {
                     if resp.status().is_success() {
                         mgr.set_status("ready", None);
                         return;

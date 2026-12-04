@@ -1,17 +1,20 @@
-//! Bridge to a local Suwayomi-Server (https://github.com/Suwayomi/Suwayomi-Server).
-//! It runs the official Mihon `.apk` extensions, and we talk to it over its REST API.
+//! Bridge to our bundled Suwayomi-Server (https://github.com/Suwayomi/Suwayomi-Server).
+//! Uses Suwayomi's GraphQL API (`/api/graphql`) for all source, manga, chapter, page,
+//! and extension operations, plus multipart APK upload for external extensions.
 
 use super::*;
 use crate::models::{RemoteMangaItem, SuwayomiStatus};
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::time::Duration;
+use tokio::sync::RwLock as AsyncRwLock;
 
 const SHORT: Duration = Duration::from_secs(4);
 const LONG: Duration = Duration::from_secs(60);
 
 pub fn normalize_url(input: &str) -> AppResult<String> {
     let u = input.trim().trim_end_matches('/');
-    if !(u.starts_with("http://") || u.starts_with("https://")) || u.len() < 10 || u.contains(char::is_whitespace) {
+    if !(u.starts_with("http://") || u.starts_with("https://")) || u.contains(char::is_whitespace) {
         return Err(AppError::InvalidInput("server URL must start with http:// or https://".into()));
     }
     Ok(u.to_string())
@@ -72,17 +75,25 @@ impl SuwayomiBridge {
         }
     }
 
-    async fn get_json(&self, path: &str, query: &[(&str, String)], timeout: Duration) -> AppResult<Value> {
-        let r = self
+    async fn graphql(&self, query: &str, variables: Value, timeout: Duration) -> AppResult<Value> {
+        let resp = self
             .http
-            .get(format!("{}{}", self.base, path))
-            .query(query)
+            .post(format!("{}/api/graphql", self.base))
             .timeout(timeout)
+            .json(&json!({ "query": query, "variables": variables }))
             .send()
             .await
             .map_err(|e| AppError::Source(format!("Suwayomi-Server unreachable at {}: {e}", self.base)))?;
-        let r = ensure_ok(r).await?;
-        Ok(r.json::<Value>().await?)
+        let resp = ensure_ok(resp).await?;
+        let v: Value = resp.json().await?;
+        if let Some(err_msg) = v["errors"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|e| e["message"].as_str())
+        {
+            return Err(AppError::Source(format!("Suwayomi GraphQL: {err_msg}")));
+        }
+        Ok(v["data"].clone())
     }
 
     pub async fn check_status(&self) -> SuwayomiStatus {
@@ -94,28 +105,29 @@ impl SuwayomiBridge {
             source_count: 0,
             error: None,
         };
-        match self.get_json("/api/v1/source/list", &[], SHORT).await {
-            Ok(v) => {
+        let q = "query { aboutServer { version } sources { nodes { id } } extensions { nodes { pkgName isInstalled } } }";
+        match self.graphql(q, json!({}), SHORT).await {
+            Ok(d) => {
                 s.connected = true;
-                s.source_count = v.as_array().map(|a| a.len()).unwrap_or(0);
+                s.version = d["aboutServer"]["version"].as_str().map(String::from);
+                s.source_count = d["sources"]["nodes"].as_array().map(|a| a.len()).unwrap_or(0);
+                s.extension_count = d["extensions"]["nodes"]
+                    .as_array()
+                    .map(|a| a.iter().filter(|e| e["isInstalled"] == true).count())
+                    .unwrap_or(0);
             }
             Err(e) => {
                 s.error = Some(e.to_string());
-                return s;
             }
-        }
-        if let Ok(v) = self.get_json("/api/v1/extension/list", &[], SHORT).await {
-            s.extension_count = v.as_array().map(|a| a.iter().filter(|e| e["installed"] == true).count()).unwrap_or(0);
-        }
-        if let Ok(v) = self.get_json("/api/v1/settings/about", &[], SHORT).await {
-            s.version = v["version"].as_str().map(String::from);
         }
         s
     }
 
     pub async fn list_extensions(&self) -> AppResult<Vec<SuwayomiExtension>> {
-        let v = self.get_json("/api/v1/extension/list", &[], LONG).await?;
-        Ok(v.as_array()
+        let q = "query { extensions { nodes { pkgName name lang versionName versionCode iconUrl isInstalled hasUpdate isNsfw } } }";
+        let d = self.graphql(q, json!({}), LONG).await?;
+        Ok(d["extensions"]["nodes"]
+            .as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(|e| {
@@ -126,7 +138,7 @@ impl SuwayomiBridge {
                             version_name: e["versionName"].as_str().unwrap_or("").to_string(),
                             version_code: e["versionCode"].as_i64().unwrap_or(0),
                             icon_url: self.abs(e["iconUrl"].as_str().unwrap_or("")),
-                            installed: e["installed"].as_bool().unwrap_or(false),
+                            installed: e["isInstalled"].as_bool().unwrap_or(false),
                             has_update: e["hasUpdate"].as_bool().unwrap_or(false),
                             nsfw: e["isNsfw"].as_bool().unwrap_or(false),
                         })
@@ -138,11 +150,12 @@ impl SuwayomiBridge {
 
     /// Installs an extension. With an `.apk` URL (from a Mihon store) the file is downloaded
     /// here, verified as a valid APK/ZIP, and uploaded to Suwayomi; otherwise Suwayomi installs
-    /// from its own repository.
+    /// from its own repository via GraphQL `updateExtension`.
     pub async fn install_extension(&self, pkg_name: &str, apk_url: Option<&str>) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
         let Some(apk) = apk_url.filter(|u| u.starts_with("http")) else {
-            self.get_json(&format!("/api/v1/extension/install/{pkg}"), &[], LONG).await?;
+            let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { install: true } }) { extension { pkgName isInstalled } } }";
+            self.graphql(q, json!({ "id": pkg }), LONG).await?;
             return Ok(());
         };
         let dl = self
@@ -197,45 +210,25 @@ impl SuwayomiBridge {
 
     pub async fn uninstall_extension(&self, pkg_name: &str) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
-        self.get_json(&format!("/api/v1/extension/uninstall/{pkg}"), &[], LONG).await.ok();
+        let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { uninstall: true } }) { extension { pkgName isInstalled } } }";
+        self.graphql(q, json!({ "id": pkg }), LONG).await?;
         Ok(())
     }
 
     /// Syncs saved extension store URLs with Suwayomi-Server via GraphQL (`setSettings` + `fetchExtensions`).
     pub async fn sync_extension_repos(&self, repo_urls: &[String]) -> AppResult<()> {
-        let endpoint = format!("{}/api/graphql", self.base);
-        let set_payload = serde_json::json!({
-            "query": "mutation($repos: [String!]!) { setSettings(input: { settings: { extensionRepos: $repos } }) { settings { extensionRepos } } }",
-            "variables": { "repos": repo_urls }
-        });
-        let r1 = self
-            .http
-            .post(&endpoint)
-            .timeout(LONG)
-            .json(&set_payload)
-            .send()
-            .await
-            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?;
-        ensure_ok(r1).await?;
-
-        let fetch_payload = serde_json::json!({
-            "query": "mutation { fetchExtensions(input: {}) { extensions { pkgName } } }"
-        });
-        let r2 = self
-            .http
-            .post(&endpoint)
-            .timeout(LONG)
-            .json(&fetch_payload)
-            .send()
-            .await
-            .map_err(|e| AppError::Source(format!("Suwayomi-Server GraphQL unreachable: {e}")))?;
-        ensure_ok(r2).await?;
+        let set_q = "mutation($repos: [String!]!) { setSettings(input: { settings: { extensionRepos: $repos } }) { settings { extensionRepos } } }";
+        self.graphql(set_q, json!({ "repos": repo_urls }), LONG).await?;
+        let fetch_q = "mutation { fetchExtensions(input: {}) { extensions { pkgName } } }";
+        self.graphql(fetch_q, json!({}), LONG).await?;
         Ok(())
     }
 
     pub async fn list_sources(&self) -> AppResult<Vec<SourceInfo>> {
-        let v = self.get_json("/api/v1/source/list", &[], SHORT).await?;
-        Ok(v.as_array()
+        let q = "query { sources { nodes { id name displayName lang iconUrl } } }";
+        let d = self.graphql(q, json!({}), SHORT).await?;
+        Ok(d["sources"]["nodes"]
+            .as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(|s| {
@@ -258,56 +251,76 @@ impl SuwayomiBridge {
             .unwrap_or_default())
     }
 
-    fn manga_items(&self, source_id: &str, v: &Value) -> Vec<RemoteMangaItem> {
-        v["mangaList"]
+    pub async fn browse(&self, source: &str, mode: &str, query: Option<&str>, page: u32) -> AppResult<Vec<RemoteMangaItem>> {
+        let src = safe_segment(source)?;
+        let kind = match mode {
+            "search" => "SEARCH",
+            "latest" => "LATEST",
+            _ => "POPULAR",
+        };
+        let q = "mutation($source: LongString!, $type: FetchSourceMangaType!, $page: Int!, $query: String) {
+            fetchSourceManga(input: { source: $source, type: $type, page: $page, query: $query }) {
+                mangas { id title thumbnailUrl }
+            }
+        }";
+        let vars = json!({
+            "source": src,
+            "type": kind,
+            "page": page.max(1) as i32,
+            "query": query.map(str::trim).filter(|s| !s.is_empty()),
+        });
+        let d = self.graphql(q, vars, LONG).await?;
+        Ok(d["fetchSourceManga"]["mangas"]
             .as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(|m| {
                         let id = m["id"].as_i64()?;
+                        let thumb = m["thumbnailUrl"]
+                            .as_str()
+                            .map(|u| self.abs(u))
+                            .unwrap_or_else(|| format!("{}/api/v1/manga/{id}/thumbnail", self.base));
                         Some(RemoteMangaItem {
-                            source_id: format!("{SUWAYOMI_PREFIX}{source_id}"),
+                            source_id: format!("{SUWAYOMI_PREFIX}{src}"),
                             url: id.to_string(),
                             title: m["title"].as_str()?.to_string(),
-                            cover: Some(self.abs(m["thumbnailUrl"].as_str().unwrap_or(&format!("/api/v1/manga/{id}/thumbnail")))),
+                            cover: Some(thumb),
                             in_library: false,
                         })
                     })
                     .collect()
             })
-            .unwrap_or_default()
-    }
-
-    pub async fn browse(&self, source: &str, mode: &str, query: Option<&str>, page: u32) -> AppResult<Vec<RemoteMangaItem>> {
-        let src = safe_segment(source)?;
-        let page = page.max(1);
-        let v = match mode {
-            "search" => {
-                let q = [("searchTerm", query.unwrap_or("").trim().to_string()), ("pageNum", page.to_string())];
-                self.get_json(&format!("/api/v1/source/{src}/search"), &q, LONG).await?
-            }
-            "latest" => self.get_json(&format!("/api/v1/source/{src}/latest/{page}"), &[], LONG).await?,
-            _ => self.get_json(&format!("/api/v1/source/{src}/popular/{page}"), &[], LONG).await?,
-        };
-        Ok(self.manga_items(src, &v))
+            .unwrap_or_default())
     }
 
     async fn chapters(&self, manga_id: &str) -> AppResult<Vec<ScannedChapter>> {
-        let id = safe_segment(manga_id)?;
-        let q = [("onlineFetch", "true".to_string())];
-        let v = self.get_json(&format!("/api/v1/manga/{id}/chapters"), &q, LONG).await?;
-        let mut list: Vec<&Value> = v.as_array().map(|a| a.iter().collect()).unwrap_or_default();
-        list.sort_by_key(|c| c["index"].as_i64().unwrap_or(0));
+        let id: i64 = safe_segment(manga_id)?.parse().map_err(|_| AppError::InvalidInput("bad manga id".into()))?;
+        let q = "mutation($mangaId: Int!) {
+            fetchChapters(input: { mangaId: $mangaId }) {
+                chapters { id name chapterNumber uploadDate sourceOrder }
+            }
+        }";
+        let d = self.graphql(q, json!({ "mangaId": id }), LONG).await?;
+        let mut list: Vec<&Value> = d["fetchChapters"]["chapters"]
+            .as_array()
+            .map(|a| a.iter().collect())
+            .unwrap_or_default();
+        list.sort_by_key(|c| c["sourceOrder"].as_i64().unwrap_or(0));
         Ok(list
             .iter()
             .enumerate()
             .filter_map(|(i, c)| {
-                let idx = c["index"].as_i64()?;
+                let cid = c["id"].as_i64()?;
+                let upload = c["uploadDate"]
+                    .as_i64()
+                    .or_else(|| c["uploadDate"].as_str().and_then(|s| s.parse::<i64>().ok()))
+                    .filter(|d| *d > 0)
+                    .map(|d| if d > 10_000_000_000 { d / 1000 } else { d });
                 Some(ScannedChapter {
-                    url: format!("{id}|{idx}"),
+                    url: cid.to_string(),
                     name: c["name"].as_str().unwrap_or("Chapter").to_string(),
                     chapter_number: c["chapterNumber"].as_f64().unwrap_or(-1.0),
-                    date_upload: c["uploadDate"].as_i64().filter(|d| *d > 0).map(|d| d / 1000),
+                    date_upload: upload,
                     order: i as i64,
                 })
             })
@@ -315,9 +328,14 @@ impl SuwayomiBridge {
     }
 
     pub async fn manga_info(&self, manga_id: &str) -> AppResult<ScannedManga> {
-        let id = safe_segment(manga_id)?;
-        let q = [("onlineFetch", "true".to_string())];
-        let m = self.get_json(&format!("/api/v1/manga/{id}/"), &q, LONG).await?;
+        let id: i64 = safe_segment(manga_id)?.parse().map_err(|_| AppError::InvalidInput("bad manga id".into()))?;
+        let q = "mutation($id: Int!) {
+            fetchManga(input: { id: $id }) {
+                manga { id title author artist description genre status thumbnailUrl }
+            }
+        }";
+        let d = self.graphql(q, json!({ "id": id }), LONG).await?;
+        let m = &d["fetchManga"]["manga"];
         let status = match m["status"].as_str() {
             Some("ONGOING") => 1,
             Some("COMPLETED") => 2,
@@ -328,6 +346,10 @@ impl SuwayomiBridge {
             _ => 0,
         };
         let text = |k: &str| m[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        let thumb = m["thumbnailUrl"]
+            .as_str()
+            .map(|u| self.abs(u))
+            .unwrap_or_else(|| format!("{}/api/v1/manga/{id}/thumbnail", self.base));
         Ok(ScannedManga {
             url: id.to_string(),
             title: text("title").unwrap_or_else(|| "Untitled".into()),
@@ -336,27 +358,21 @@ impl SuwayomiBridge {
             description: text("description"),
             genres: m["genre"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
             status,
-            cover: Some(self.abs(m["thumbnailUrl"].as_str().unwrap_or(&format!("/api/v1/manga/{id}/thumbnail")))),
-            chapters: self.chapters(id).await?,
+            cover: Some(thumb),
+            chapters: self.chapters(manga_id).await?,
         })
     }
 
-    fn split_chapter(chapter_url: &str) -> AppResult<(&str, &str)> {
-        let (m, c) = chapter_url
-            .split_once('|')
-            .ok_or_else(|| AppError::InvalidInput(format!("bad chapter ref: {chapter_url}")))?;
-        Ok((safe_segment(m)?, safe_segment(c)?))
-    }
-
-    pub async fn page_count(&self, chapter_url: &str) -> AppResult<usize> {
-        let (m, c) = Self::split_chapter(chapter_url)?;
-        let v = self.get_json(&format!("/api/v1/manga/{m}/chapter/{c}"), &[], LONG).await?;
-        Ok(v["pageCount"].as_i64().unwrap_or(0).max(0) as usize)
-    }
-
-    pub async fn page_bytes(&self, chapter_url: &str, index: usize) -> AppResult<ImageData> {
-        let (m, c) = Self::split_chapter(chapter_url)?;
-        fetch_image(&self.http, &format!("{}/api/v1/manga/{m}/chapter/{c}/page/{index}", self.base)).await
+    pub async fn fetch_chapter_pages(&self, chapter_id: &str) -> AppResult<Vec<String>> {
+        let id: i64 = safe_segment(chapter_id)?
+            .parse()
+            .map_err(|_| AppError::InvalidInput(format!("bad chapter id: {chapter_id}")))?;
+        let q = "mutation($chapterId: Int!) { fetchChapterPages(input: { chapterId: $chapterId }) { pages } }";
+        let d = self.graphql(q, json!({ "chapterId": id }), LONG).await?;
+        Ok(d["fetchChapterPages"]["pages"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|p| p.as_str()).map(|u| self.abs(u)).collect())
+            .unwrap_or_default())
     }
 
     pub async fn image(&self, url: &str) -> AppResult<ImageData> {
@@ -369,12 +385,27 @@ pub struct SuwayomiSource {
     bridge: SuwayomiBridge,
     raw_id: String,
     id: String,
+    pages: AsyncRwLock<HashMap<String, Vec<String>>>,
 }
 
 impl SuwayomiSource {
     pub fn new(bridge: SuwayomiBridge, raw_id: String) -> Self {
         let id = format!("{SUWAYOMI_PREFIX}{raw_id}");
-        Self { bridge, raw_id, id }
+        Self {
+            bridge,
+            raw_id,
+            id,
+            pages: AsyncRwLock::new(HashMap::new()),
+        }
+    }
+
+    async fn chapter_pages(&self, chapter_url: &str) -> AppResult<Vec<String>> {
+        if let Some(cached) = self.pages.read().await.get(chapter_url) {
+            return Ok(cached.clone());
+        }
+        let urls = self.bridge.fetch_chapter_pages(chapter_url).await?;
+        self.pages.write().await.insert(chapter_url.to_string(), urls.clone());
+        Ok(urls)
     }
 }
 
@@ -405,12 +436,16 @@ impl MangaSource for SuwayomiSource {
     }
 
     async fn get_page_list(&self, chapter_url: &str) -> AppResult<Vec<PageDescriptor>> {
-        let n = self.bridge.page_count(chapter_url).await?;
-        Ok((0..n).map(|index| PageDescriptor { index, name: format!("{index}") }).collect())
+        let urls = self.chapter_pages(chapter_url).await?;
+        Ok((0..urls.len())
+            .map(|index| PageDescriptor { index, name: format!("{index}") })
+            .collect())
     }
 
     async fn get_page_bytes(&self, chapter_url: &str, index: usize) -> AppResult<ImageData> {
-        self.bridge.page_bytes(chapter_url, index).await
+        let urls = self.chapter_pages(chapter_url).await?;
+        let url = urls.get(index).ok_or_else(|| AppError::NotFound(format!("page {index}")))?;
+        self.bridge.image(url).await
     }
 
     async fn get_cover_bytes(&self, cover_ref: &str) -> AppResult<ImageData> {
@@ -425,4 +460,3 @@ impl MangaSource for SuwayomiSource {
         self.bridge.manga_info(manga_url).await
     }
 }
-

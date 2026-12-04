@@ -34,11 +34,61 @@ struct Served {
     cache_control: &'static str,
 }
 
-/// Resolves `/cover/{manga_id}` and `/page/{chapter_id}/{index}` to raw image bytes.
-async fn serve(state: &AppState, path: &str) -> AppResult<Served> {
+/// Minimal percent-decoder for `/proxy?url=...`.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((hi << 4) | lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query_param(query: Option<&str>, key: &str) -> Option<String> {
+    query?.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k == key).then(|| percent_decode(v))
+    })
+}
+
+/// Resolves `/cover/{manga_id}`, `/page/{chapter_id}/{index}`, and `/proxy?url=...` to raw image bytes.
+async fn serve(state: &AppState, path: &str, query: Option<&str>) -> AppResult<Served> {
     let seg: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let bad = || AppError::InvalidInput(format!("bad path: {path}"));
     match seg.as_slice() {
+        ["proxy"] => {
+            let url = query_param(query, "url").ok_or_else(bad)?;
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return Err(bad());
+            }
+            let key = format!("x:{url}");
+            let http = state.http.clone();
+            let img = state
+                .cache
+                .get_or_try_load(key, async move {
+                    let mut req = http.get(&url);
+                    if url.contains("uploads.mangadex.org") {
+                        req = req.header("Referer", "https://mangadex.org/");
+                    }
+                    let bytes = req.send().await?.error_for_status()?.bytes().await?.to_vec();
+                    let mime = sources::sniff_mime(&bytes);
+                    Ok(sources::ImageData { bytes, mime })
+                })
+                .await?;
+            Ok(Served { bytes: img.bytes, mime: img.mime_type, cache_control: "public, max-age=86400" })
+        }
         ["cover", id] => {
             let id: i64 = id.parse().map_err(|_| bad())?;
             let manga = state.db.with(|c| queries::get_manga_by_id(c, id))?;
@@ -126,9 +176,10 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("manga", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
+            let query = request.uri().query().map(str::to_string);
             tauri::async_runtime::spawn(async move {
                 let state = app.state::<AppState>();
-                responder.respond(respond(serve(&state, &path).await));
+                responder.respond(respond(serve(&state, &path, query.as_deref()).await));
             });
         })
         .invoke_handler(tauri::generate_handler![

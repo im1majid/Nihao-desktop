@@ -33,6 +33,7 @@ const BASE = navigator.userAgent.includes("Windows") ? "http://manga.localhost" 
 
 export const getCoverUrl = (mangaId: number) => `${BASE}/cover/${mangaId}`;
 export const getPageUrl = (chapterId: number, pageIndex: number) => `${BASE}/page/${chapterId}/${pageIndex}`;
+export const getProxyUrl = (url: string) => `${BASE}/proxy?url=${encodeURIComponent(url)}`;
 
 export async function pickLocalFolder(): Promise<string | null> {
   const r = await open({ directory: true, multiple: false });
