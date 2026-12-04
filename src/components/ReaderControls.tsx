@@ -20,8 +20,8 @@ interface Props {
 }
 
 const seg = (active: boolean) =>
-  `px-2.5 py-1 text-xs rounded-md transition-colors ${
-    active ? "bg-indigo-500 text-white" : "text-zinc-300 hover:bg-white/10"
+  `px-2.5 py-1 text-xs rounded-full font-medium transition-colors ${
+    active ? "bg-[#4FD8EB] text-[#00363D]" : "text-[#E1E3E3] hover:bg-white/10"
   }`;
 
 export default function ReaderControls(p: Props) {
@@ -65,7 +65,7 @@ export default function ReaderControls(p: Props) {
             value={p.page}
             dir={p.mode === "rtl" ? "rtl" : "ltr"}
             onChange={(e) => p.onSeek(Number(e.target.value))}
-            className="h-1 flex-1 cursor-pointer accent-indigo-400"
+            className="h-1 flex-1 cursor-pointer accent-[#4FD8EB]"
             aria-label={t("page")}
           />
         </div>

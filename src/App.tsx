@@ -1,15 +1,28 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import Sidebar from "./components/Sidebar";
+import BrowsePage from "./pages/BrowsePage";
+import HistoryPage from "./pages/HistoryPage";
 import LibraryPage from "./pages/LibraryPage";
-import { BrowsePage, HistoryPage, SettingsPage, UpdatesPage } from "./pages/ListPages";
 import MangaDetailPage from "./pages/MangaDetailPage";
+import MorePage from "./pages/MorePage";
 import ReaderPage from "./pages/ReaderPage";
+import UpdatesPage from "./pages/UpdatesPage";
 import { useAppStore } from "./store/useAppStore";
 
 export default function App() {
-  const { language, reader, selectedMangaId, activeTab, error, clearError, loadLibrary, loadCategories } =
-    useAppStore();
+  const {
+    language,
+    reader,
+    selectedMangaId,
+    activeTab,
+    error,
+    toast,
+    clearError,
+    clearToast,
+    loadLibrary,
+    loadCategories,
+  } = useAppStore();
 
   // Keep <html dir/lang> in sync so Tailwind's logical/rtl: utilities follow the language.
   useEffect(() => {
@@ -22,10 +35,15 @@ export default function App() {
     void loadCategories();
   }, [loadLibrary, loadCategories]);
 
-  // The reader takes the whole window (no sidebar).
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => clearToast(), 2800);
+    return () => clearTimeout(id);
+  }, [toast, clearToast]);
+
   if (reader) {
     return (
-      <div className="h-full">
+      <div className="h-full bg-black">
         <ReaderPage />
         <ErrorBanner error={error} onClose={clearError} />
       </div>
@@ -44,15 +62,16 @@ export default function App() {
     ) : activeTab === "browse" ? (
       <BrowsePage />
     ) : (
-      <SettingsPage />
+      <MorePage />
     );
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full bg-[#111414]">
       <Sidebar />
       <main className="relative min-w-0 flex-1">
         {main}
         <ErrorBanner error={error} onClose={clearError} />
+        <ToastBanner toast={toast} />
       </main>
     </div>
   );
@@ -61,12 +80,20 @@ export default function App() {
 function ErrorBanner({ error, onClose }: { error: string | null; onClose: () => void }) {
   if (!error) return null;
   return (
-    <div className="absolute bottom-4 start-1/2 z-50 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-lg border border-red-400/30 bg-red-950/90 px-4 py-2.5 text-sm text-red-100 shadow-xl rtl:translate-x-1/2">
+    <div className="absolute bottom-4 start-1/2 z-50 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-xl border border-[#F28B82]/40 bg-[#202626] px-4 py-2.5 text-sm text-[#F28B82] shadow-xl rtl:translate-x-1/2">
       <span className="select-text">{error}</span>
-      <button onClick={onClose} className="rounded p-0.5 hover:bg-white/10" aria-label="Dismiss">
+      <button onClick={onClose} className="rounded-full p-0.5 hover:bg-white/10" aria-label="Dismiss">
         <X className="size-4" />
       </button>
     </div>
   );
 }
 
+function ToastBanner({ toast }: { toast: string | null }) {
+  if (!toast) return null;
+  return (
+    <div className="pointer-events-none absolute bottom-4 start-1/2 z-50 -translate-x-1/2 rounded-full bg-[#18544E] px-5 py-2 text-sm font-medium text-[#4FD8EB] shadow-xl rtl:translate-x-1/2">
+      {toast}
+    </div>
+  );
+}

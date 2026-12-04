@@ -2,9 +2,17 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0b0d12;
-  --surface: #12151c;
-  --accent: #6c8cff;
+  --bg: #111414;
+  --surface: #1A1F1F;
+  --surface-high: #202626;
+  --surface-highest: #283131;
+  --primary: #4FD8EB;
+  --primary-alt: #52E0C4;
+  --on-primary: #00363D;
+  --pill-bg: #18544E;
+  --error: #F28B82;
+  --on-surface: #E1E3E3;
+  --on-surface-muted: #899391;
 }
 
 html,
@@ -16,7 +24,7 @@ body,
 
 body {
   background: var(--bg);
-  color: #e6e8ee;
+  color: var(--on-surface);
   font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans Arabic", sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
@@ -24,17 +32,16 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a2f3c;
+  background: #283131;
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4152;
+  background: #3A4646;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-

@@ -1,0 +1,1222 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  Copy,
+  Download,
+  FolderPlus,
+  Globe,
+  ListFilter,
+  Loader2,
+  MessageSquare,
+  MoreVertical,
+  Pin,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import Switch from "../components/Switch";
+import { api } from "../lib/tauri";
+import { useAppStore, useT } from "../store/useAppStore";
+import type {
+  BrowseTab,
+  ExtensionItem,
+  GlobalSearchResult,
+  RemoteMangaItem,
+  SourceInfo,
+} from "../types/manga";
+
+const LANG_NAMES: Record<string, string> = {
+  all: "Multi",
+  multi: "Multi",
+  en: "English",
+  ar: "العربية",
+  ja: "日本語",
+  ko: "한국어",
+  zh: "中文",
+  es: "Español",
+  fr: "Français",
+  pt: "Português",
+  "pt-br": "Português (BR)",
+  id: "Bahasa Indonesia",
+  ru: "Русский",
+  de: "Deutsch",
+  it: "Italiano",
+  other: "Other",
+};
+
+const langLabel = (code: string) => LANG_NAMES[code.toLowerCase()] ?? code.toUpperCase();
+
+function SourceBadge({ src }: { src: SourceInfo }) {
+  const [err, setErr] = useState(false);
+  if (src.iconUrl && !err) {
+    return (
+      <img
+        src={src.iconUrl}
+        alt=""
+        className="size-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+        onError={() => setErr(true)}
+      />
+    );
+  }
+  return (
+    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#18544E] text-sm font-bold text-[#4FD8EB]">
+      {src.name.slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
+
+// ============================================================================
+// Extension Stores Screen (⋮ -> Extension stores)
+// ============================================================================
+function ExtensionStoresView({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const { extensionRepos, loadExtensionRepos, addExtensionRepo, deleteExtensionRepo, showToast } = useAppStore();
+  const [addOpen, setAddOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadExtensionRepos();
+  }, [loadExtensionRepos]);
+
+  const submit = async () => {
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    setSubmitting(true);
+    setErr(null);
+    try {
+      await addExtensionRepo(trimmed);
+      setUrl("");
+      setAddOpen(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="relative flex h-full flex-col bg-[#111414]">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+          <ArrowLeft className="size-5 rtl:rotate-180" />
+        </button>
+        <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("extensionStores")}</h1>
+      </header>
+
+      <div className="flex-1 overflow-y-auto p-4 pb-24">
+        {extensionRepos.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <p className="text-3xl text-[#899391]">(・_・;)</p>
+            <p className="text-sm text-[#899391]">{t("noExtensionStores")}</p>
+            <p className="max-w-md text-xs text-[#899391]">{t("storeIndexHint")}</p>
+          </div>
+        ) : (
+          <ul className="mx-auto max-w-3xl space-y-2">
+            {extensionRepos.map((r) => (
+              <li
+                key={r.id}
+                className="flex items-center gap-3 rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-[#E1E3E3]">{r.name}</p>
+                  <p className="truncate text-xs text-[#899391] select-text">{r.indexUrl}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  {r.website && (
+                    <a
+                      href={r.website}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#4FD8EB]"
+                      title={r.website}
+                    >
+                      <Globe className="size-4" />
+                    </a>
+                  )}
+                  {r.discord && (
+                    <a
+                      href={r.discord}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#4FD8EB]"
+                      title="Discord"
+                    >
+                      <MessageSquare className="size-4" />
+                    </a>
+                  )}
+                  <button
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(r.indexUrl);
+                      showToast(t("copiedUrl"));
+                    }}
+                    className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
+                    title="Copy URL"
+                  >
+                    <Copy className="size-4" />
+                  </button>
+                  <button
+                    onClick={() => void deleteExtensionRepo(r.id)}
+                    className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#F28B82]"
+                    title={t("delete")}
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Floating + Add FAB */}
+      <button
+        onClick={() => {
+          setErr(null);
+          setAddOpen(true);
+        }}
+        className="absolute bottom-6 end-6 flex items-center gap-2 rounded-2xl bg-[#4FD8EB] px-5 py-3.5 text-sm font-semibold text-[#00363D] shadow-xl transition hover:bg-[#52E0C4]"
+      >
+        <Plus className="size-5" />
+        {t("add")}
+      </button>
+
+      {addOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#202626] p-6 shadow-2xl">
+            <h2 className="text-lg font-semibold text-[#E1E3E3]">{t("addExtensionStore")}</h2>
+            <p className="mt-1 text-xs text-[#899391]">{t("storeIndexHint")}</p>
+            <label className="mt-4 block text-xs font-medium text-[#4FD8EB]">{t("storeIndexUrl")}</label>
+            <input
+              autoFocus
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submit();
+                if (e.key === "Escape") setAddOpen(false);
+              }}
+              placeholder="https://raw.githubusercontent.com/.../index.min.json"
+              className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#111414] px-3.5 py-2.5 text-sm text-[#E1E3E3] outline-none select-text focus:border-[#4FD8EB]"
+            />
+            {err && <p className="mt-2 text-xs text-[#F28B82]">{err}</p>}
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setAddOpen(false)}
+                className="rounded-full px-4 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-white/5"
+              >
+                {t("cancel")}
+              </button>
+              <button
+                onClick={() => void submit()}
+                disabled={submitting || !url.trim()}
+                className="flex items-center gap-2 rounded-full bg-[#4FD8EB] px-5 py-2 text-sm font-semibold text-[#00363D] hover:bg-[#52E0C4] disabled:opacity-50"
+              >
+                {submitting && <Loader2 className="size-4 animate-spin" />}
+                {t("add")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// Sources Filter Screen
+// ============================================================================
+function SourcesFilterView({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const { sources, disabledLanguages, disabledSourceIds, toggleLanguageEnabled, toggleSourceEnabled } =
+    useAppStore();
+
+  const byLang = useMemo(() => {
+    const map = new Map<string, SourceInfo[]>();
+    for (const s of sources) {
+      const list = map.get(s.lang);
+      if (list) list.push(s);
+      else map.set(s.lang, [s]);
+    }
+    return Array.from(map.entries());
+  }, [sources]);
+
+  return (
+    <div className="flex h-full flex-col bg-[#111414]">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+          <ArrowLeft className="size-5 rtl:rotate-180" />
+        </button>
+        <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("sourcesFilter")}</h1>
+      </header>
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="mx-auto max-w-2xl space-y-6">
+          {byLang.map(([lang, list]) => {
+            const langEnabled = !disabledLanguages.includes(lang);
+            return (
+              <div key={lang} className="overflow-hidden rounded-xl border border-white/5 bg-[#1A1F1F]">
+                <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+                  <span className="text-sm font-semibold text-[#4FD8EB]">{langLabel(lang)}</span>
+                  <Switch checked={langEnabled} onChange={() => toggleLanguageEnabled(lang)} />
+                </div>
+                {langEnabled && (
+                  <div className="divide-y divide-white/5">
+                    {list.map((s) => {
+                      const enabled = !disabledSourceIds.includes(s.id);
+                      return (
+                        <label
+                          key={s.id}
+                          className="flex cursor-pointer items-center justify-between px-4 py-2.5 hover:bg-white/5"
+                        >
+                          <div className="flex items-center gap-3">
+                            <SourceBadge src={s} />
+                            <span className="text-sm text-[#E1E3E3]">{s.isLocal ? t("localSource") : s.name}</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={enabled}
+                            onChange={() => toggleSourceEnabled(s.id)}
+                            className="size-4 accent-[#4FD8EB]"
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Global Search View
+// ============================================================================
+function GlobalSearchView({
+  initialQuery = "",
+  onBack,
+}: {
+  initialQuery?: string;
+  onBack: () => void;
+}) {
+  const t = useT();
+  const { sources, pinnedSourceIds, disabledSourceIds, disabledLanguages, openRemoteManga } = useAppStore();
+  const [query, setQuery] = useState(initialQuery);
+  const [chip, setChip] = useState<"pinned" | "all" | "hasResults">("all");
+  const [results, setResults] = useState<GlobalSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const runSearch = async (qStr: string) => {
+    const trimmed = qStr.trim();
+    if (!trimmed) return;
+    setSearching(true);
+    try {
+      const enabledIds = sources
+        .filter((s) => !s.isLocal && !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id))
+        .filter((s) => (chip === "pinned" ? pinnedSourceIds.includes(s.id) : true))
+        .map((s) => s.id);
+      const res = await api.globalSearch(trimmed, enabledIds);
+      setResults(res);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialQuery.trim()) void runSearch(initialQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
+
+  const displayed = useMemo(() => {
+    return results.filter((r) => {
+      if (chip === "pinned" && !pinnedSourceIds.includes(r.sourceId)) return false;
+      if (chip === "hasResults" && r.items.length === 0) return false;
+      return true;
+    });
+  }, [results, chip, pinnedSourceIds]);
+
+  const chipBtn = (active: boolean) =>
+    `rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+      active ? "bg-[#18544E] text-[#4FD8EB]" : "bg-[#202626] text-[#899391] hover:text-[#E1E3E3]"
+    }`;
+
+  return (
+    <div className="flex h-full flex-col bg-[#111414]">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+          <ArrowLeft className="size-5 rtl:rotate-180" />
+        </button>
+        <div className="flex flex-1 items-center gap-2 rounded-full bg-[#202626] px-4 py-1.5">
+          <Search className="size-4 text-[#899391]" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void runSearch(query);
+            }}
+            placeholder={t("globalSearch")}
+            className="flex-1 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+          />
+          {query && (
+            <button onClick={() => setQuery("")} className="rounded-full p-0.5 text-[#899391] hover:text-[#E1E3E3]">
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+        <button
+          onClick={() => void runSearch(query)}
+          disabled={searching || !query.trim()}
+          className="rounded-full bg-[#4FD8EB] px-4 py-1.5 text-xs font-semibold text-[#00363D] hover:bg-[#52E0C4] disabled:opacity-50"
+        >
+          {searching ? <Loader2 className="size-4 animate-spin" /> : t("search")}
+        </button>
+      </header>
+
+      <div className="flex items-center gap-2 border-b border-white/5 px-6 py-2.5">
+        <button onClick={() => setChip("pinned")} className={chipBtn(chip === "pinned")}>
+          {t("pinned")}
+        </button>
+        <button onClick={() => setChip("all")} className={chipBtn(chip === "all")}>
+          {t("all")}
+        </button>
+        <button onClick={() => setChip("hasResults")} className={chipBtn(chip === "hasResults")}>
+          {t("hasResults")}
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        {searching && displayed.length === 0 ? (
+          <div className="flex h-40 items-center justify-center">
+            <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+          </div>
+        ) : displayed.length === 0 ? (
+          <p className="pt-16 text-center text-sm text-[#899391]">{t("noResults")}</p>
+        ) : (
+          <div className="space-y-6">
+            {displayed.map((r) => (
+              <section key={r.sourceId}>
+                <div className="mb-2 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#E1E3E3]">{r.sourceName}</h3>
+                    <p className="text-xs text-[#899391]">{langLabel(r.lang)}</p>
+                  </div>
+                  <span className="text-xs text-[#899391]">{r.items.length}</span>
+                </div>
+                {r.error ? (
+                  <p className="text-xs text-[#F28B82]">{r.error}</p>
+                ) : r.items.length === 0 ? (
+                  <p className="text-xs text-[#899391]">{t("noResults")}</p>
+                ) : (
+                  <div className="flex gap-3 overflow-x-auto pb-2">
+                    {r.items.map((item) => (
+                      <button
+                        key={item.url}
+                        onClick={() => void openRemoteManga(item.sourceId, item.url)}
+                        className="group relative w-32 shrink-0 overflow-hidden rounded-[12px] bg-[#1A1F1F] text-start hover:ring-1 hover:ring-[#4FD8EB]"
+                      >
+                        <div className="relative aspect-[2/3] w-full bg-[#202626]">
+                          {item.cover && (
+                            <img src={item.cover} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
+                          )}
+                          {item.inLibrary && (
+                            <span className="absolute start-1.5 top-1.5 rounded bg-[#4FD8EB] px-1.5 py-0.5 text-[10px] font-bold text-[#00363D]">
+                              {t("inLibrary")}
+                            </span>
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-2 pt-6">
+                            <p className="line-clamp-2 text-xs font-medium text-white">{item.title}</p>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Single Source Browse View
+// ============================================================================
+function SourceBrowseView({
+  source,
+  initialMode,
+  onBack,
+}: {
+  source: SourceInfo;
+  initialMode: "popular" | "latest";
+  onBack: () => void;
+}) {
+  const t = useT();
+  const { openRemoteManga, importFolder } = useAppStore();
+  const [mode, setMode] = useState<"popular" | "latest" | "search">(initialMode);
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState<RemoteMangaItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = async (m: "popular" | "latest" | "search", q: string, p: number) => {
+    if (source.isLocal) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await api.browseSource(source.id, m, q || undefined, p);
+      setItems((prev) => (p === 1 ? res : [...prev, ...res]));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    setPage(1);
+    void load(mode, query, 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.id, mode]);
+
+  if (source.isLocal) {
+    return (
+      <div className="flex h-full flex-col bg-[#111414]">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
+          <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+            <ArrowLeft className="size-5 rtl:rotate-180" />
+          </button>
+          <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("localSource")}</h1>
+        </header>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <p className="max-w-md text-sm text-[#899391]">{t("emptyLibraryHint")}</p>
+          <button
+            onClick={() => void importFolder()}
+            className="flex items-center gap-2 rounded-full bg-[#4FD8EB] px-5 py-2.5 text-sm font-semibold text-[#00363D] hover:bg-[#52E0C4]"
+          >
+            <FolderPlus className="size-4" />
+            {t("importFolder")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const chip = (active: boolean) =>
+    `rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+      active ? "bg-[#18544E] text-[#4FD8EB]" : "bg-[#202626] text-[#899391] hover:text-[#E1E3E3]"
+    }`;
+
+  return (
+    <div className="flex h-full flex-col bg-[#111414]">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+          <ArrowLeft className="size-5 rtl:rotate-180" />
+        </button>
+        <h1 className="truncate text-lg font-semibold text-[#E1E3E3]">{source.name}</h1>
+        <div className="ms-auto flex items-center gap-2 rounded-full bg-[#202626] px-3 py-1">
+          <Search className="size-4 text-[#899391]" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                setMode("search");
+                setPage(1);
+                void load("search", query, 1);
+              }
+            }}
+            placeholder={t("search")}
+            className="w-44 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+          />
+        </div>
+      </header>
+
+      <div className="flex items-center gap-2 border-b border-white/5 px-6 py-2.5">
+        <button onClick={() => setMode("popular")} className={chip(mode === "popular")}>
+          {t("popular")}
+        </button>
+        <button onClick={() => setMode("latest")} className={chip(mode === "latest")}>
+          {t("latest")}
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        {err && <p className="mb-4 rounded-xl bg-[#F28B82]/10 p-3 text-sm text-[#F28B82]">{err}</p>}
+        {busy && items.length === 0 ? (
+          <div className="flex h-48 items-center justify-center">
+            <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+          </div>
+        ) : items.length === 0 ? (
+          <p className="pt-16 text-center text-sm text-[#899391]">{t("noResults")}</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">
+              {items.map((item) => (
+                <button
+                  key={item.url}
+                  onClick={() => void openRemoteManga(item.sourceId, item.url)}
+                  className="group relative overflow-hidden rounded-[12px] bg-[#1A1F1F] text-start hover:ring-1 hover:ring-[#4FD8EB]"
+                >
+                  <div className="relative aspect-[2/3] w-full bg-[#202626]">
+                    {item.cover && (
+                      <img
+                        src={item.cover}
+                        alt={item.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    )}
+                    {item.inLibrary && (
+                      <span className="absolute start-2 top-2 rounded-md bg-[#4FD8EB] px-1.5 py-0.5 text-[11px] font-bold text-[#00363D]">
+                        {t("inLibrary")}
+                      </span>
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-2.5 pt-8">
+                      <p className="line-clamp-2 text-xs font-medium text-white">{item.title}</p>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="mt-6 flex justify-center">
+              <button
+                onClick={() => {
+                  const next = page + 1;
+                  setPage(next);
+                  void load(mode, query, next);
+                }}
+                disabled={busy}
+                className="rounded-full bg-[#202626] px-6 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-[#283131] disabled:opacity-50"
+              >
+                {busy ? t("loading") : "Load more"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Main Browse Page (Sources | Extensions | Migrate)
+// ============================================================================
+export default function BrowsePage() {
+  const t = useT();
+  const {
+    sources,
+    library,
+    browseTab,
+    browseView,
+    pinnedSourceIds,
+    disabledSourceIds,
+    disabledLanguages,
+    extensionsPayload,
+    loading,
+    setBrowseTab,
+    setBrowseView,
+    loadSources,
+    loadExtensions,
+    installExtension,
+    uninstallExtension,
+    togglePinSource,
+    toggleLanguageEnabled,
+    showToast,
+  } = useAppStore();
+
+  const [extSearchOpen, setExtSearchOpen] = useState(false);
+  const [extQuery, setExtQuery] = useState("");
+  const [extMenuOpen, setExtMenuOpen] = useState(false);
+  const [extFilterOpen, setExtFilterOpen] = useState(false);
+  const [selectedExt, setSelectedExt] = useState<ExtensionItem | null>(null);
+  const [migrateSort, setMigrateSort] = useState<"alpha" | "count">("alpha");
+  const [migrateAsc, setMigrateAsc] = useState(true);
+  const [selectedMigrateSource, setSelectedMigrateSource] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadSources();
+  }, [loadSources]);
+
+  useEffect(() => {
+    if (browseTab === "extensions") void loadExtensions();
+  }, [browseTab, loadExtensions]);
+
+  // Sub-views
+  if (browseView.kind === "stores") {
+    return <ExtensionStoresView onBack={() => setBrowseView({ kind: "tabs" })} />;
+  }
+  if (browseView.kind === "sourcesFilter") {
+    return <SourcesFilterView onBack={() => setBrowseView({ kind: "tabs" })} />;
+  }
+  if (browseView.kind === "globalSearch") {
+    return (
+      <GlobalSearchView
+        initialQuery={browseView.initialQuery}
+        onBack={() => setBrowseView({ kind: "tabs" })}
+      />
+    );
+  }
+  if (browseView.kind === "source") {
+    return (
+      <SourceBrowseView
+        source={browseView.source}
+        initialMode={browseView.mode}
+        onBack={() => setBrowseView({ kind: "tabs" })}
+      />
+    );
+  }
+
+  // ---- Sources Tab Data ----
+  const visibleSources = sources.filter(
+    (s) => !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id),
+  );
+  const pinnedSources = visibleSources.filter((s) => pinnedSourceIds.includes(s.id));
+  const groupedSources = useMemo(() => {
+    const map = new Map<string, SourceInfo[]>();
+    for (const s of visibleSources) {
+      const k = s.isLocal ? "other" : s.lang;
+      const list = map.get(k);
+      if (list) list.push(s);
+      else map.set(k, [s]);
+    }
+    return Array.from(map.entries());
+  }, [visibleSources]);
+
+  // ---- Extensions Tab Data ----
+  const extQ = extQuery.trim().toLowerCase();
+  const filterExt = (e: ExtensionItem) =>
+    !disabledLanguages.includes(e.lang) && (!extQ || e.name.toLowerCase().includes(extQ) || e.lang.includes(extQ));
+  const installedExts = (extensionsPayload?.installed ?? []).filter(filterExt);
+  const availableExtsByLang = useMemo(() => {
+    const map = new Map<string, ExtensionItem[]>();
+    for (const e of (extensionsPayload?.available ?? []).filter(filterExt)) {
+      const list = map.get(e.lang);
+      if (list) list.push(e);
+      else map.set(e.lang, [e]);
+    }
+    return Array.from(map.entries());
+  }, [extensionsPayload, extQ, disabledLanguages]);
+
+  const allExtLangs = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of [...(extensionsPayload?.installed ?? []), ...(extensionsPayload?.available ?? [])]) {
+      set.add(e.lang);
+    }
+    return Array.from(set);
+  }, [extensionsPayload]);
+
+  // ---- Migrate Tab Data ----
+  const migrateGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of library) {
+      counts.set(m.sourceId, (counts.get(m.sourceId) ?? 0) + 1);
+    }
+    const items = Array.from(counts.entries()).map(([sourceId, count]) => {
+      const info = sources.find((s) => s.id === sourceId);
+      return {
+        sourceId,
+        name: info ? (info.isLocal ? t("localSource") : info.name) : sourceId,
+        lang: info?.lang ?? "other",
+        count,
+        info,
+      };
+    });
+    items.sort((a, b) => {
+      const cmp = migrateSort === "count" ? a.count - b.count : a.name.localeCompare(b.name);
+      return migrateAsc ? cmp : -cmp;
+    });
+    return items;
+  }, [library, sources, migrateSort, migrateAsc, t]);
+
+  const tabs: { id: BrowseTab; label: string }[] = [
+    { id: "sources", label: t("sources") },
+    { id: "extensions", label: t("extensions") },
+    { id: "migrate", label: t("migrate") },
+  ];
+
+  return (
+    <div className="flex h-full flex-col bg-[#111414]">
+      {/* Top Bar */}
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 px-6">
+        {browseTab === "extensions" && extSearchOpen ? (
+          <div className="flex flex-1 items-center gap-2 rounded-full bg-[#202626] px-4 py-1.5">
+            <Search className="size-4 text-[#899391]" />
+            <input
+              autoFocus
+              value={extQuery}
+              onChange={(e) => setExtQuery(e.target.value)}
+              placeholder={t("search")}
+              className="flex-1 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+            />
+            <button
+              onClick={() => {
+                setExtQuery("");
+                setExtSearchOpen(false);
+              }}
+              className="rounded-full p-1 text-[#899391] hover:text-[#E1E3E3]"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        ) : (
+          <>
+            <h1 className="text-xl font-semibold text-[#E1E3E3]">{t("browse")}</h1>
+            <div className="ms-auto flex items-center gap-1">
+              {browseTab === "sources" && (
+                <>
+                  <button
+                    onClick={() => setBrowseView({ kind: "globalSearch" })}
+                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    title={t("globalSearch")}
+                  >
+                    <Search className="size-5" />
+                  </button>
+                  <button
+                    onClick={() => setBrowseView({ kind: "sourcesFilter" })}
+                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    title={t("sourcesFilter")}
+                  >
+                    <ListFilter className="size-5" />
+                  </button>
+                </>
+              )}
+              {browseTab === "extensions" && (
+                <>
+                  <button
+                    onClick={() => setExtSearchOpen(true)}
+                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    title={t("search")}
+                  >
+                    <Search className="size-5" />
+                  </button>
+                  <button
+                    onClick={() => void loadExtensions()}
+                    disabled={loading}
+                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    title={t("refreshLibrary")}
+                  >
+                    <RefreshCw className={`size-5 ${loading ? "animate-spin text-[#4FD8EB]" : ""}`} />
+                  </button>
+                  <div className="relative">
+                    <button
+                      onClick={() => setExtMenuOpen((v) => !v)}
+                      className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                      aria-label="Extensions menu"
+                    >
+                      <MoreVertical className="size-5" />
+                    </button>
+                    {extMenuOpen && (
+                      <>
+                        <div className="fixed inset-0 z-20" onClick={() => setExtMenuOpen(false)} />
+                        <div className="absolute end-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border border-white/10 bg-[#202626] py-1 shadow-2xl">
+                          <button
+                            onClick={() => {
+                              setExtMenuOpen(false);
+                              setExtFilterOpen(true);
+                            }}
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-[#E1E3E3] hover:bg-white/5"
+                          >
+                            <ListFilter className="size-4 text-[#4FD8EB]" />
+                            {t("filter")}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setExtMenuOpen(false);
+                              setBrowseView({ kind: "stores" });
+                            }}
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-[#E1E3E3] hover:bg-white/5"
+                          >
+                            <Globe className="size-4 text-[#4FD8EB]" />
+                            {t("extensionStores")}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </header>
+
+      {/* 3 Sub-Tabs: Sources | Extensions | Migrate */}
+      <div className="grid shrink-0 grid-cols-3 border-b border-white/5 bg-[#111414]">
+        {tabs.map((tab) => {
+          const active = browseTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setBrowseTab(tab.id)}
+              className={`relative py-3 text-sm font-medium transition-colors ${
+                active ? "text-[#4FD8EB]" : "text-[#899391] hover:text-[#E1E3E3]"
+              }`}
+            >
+              {tab.label}
+              {active && <span className="absolute inset-x-10 bottom-0 h-0.5 rounded-full bg-[#4FD8EB]" />}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Body */}
+      <div className="flex-1 overflow-y-auto">
+        {browseTab === "sources" && (
+          <div className="pb-6">
+            {pinnedSources.length > 0 && (
+              <section>
+                <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">{t("pinned")}</h2>
+                {pinnedSources.map((s) => (
+                  <SourceRow
+                    key={`pin-${s.id}`}
+                    source={s}
+                    pinned
+                    onOpen={(mode) => setBrowseView({ kind: "source", source: s, mode })}
+                    onTogglePin={() => togglePinSource(s.id)}
+                  />
+                ))}
+              </section>
+            )}
+            {groupedSources.map(([lang, list]) => (
+              <section key={lang}>
+                <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">
+                  {langLabel(lang)}
+                </h2>
+                {list.map((s) => (
+                  <SourceRow
+                    key={s.id}
+                    source={s}
+                    pinned={pinnedSourceIds.includes(s.id)}
+                    onOpen={(mode) => setBrowseView({ kind: "source", source: s, mode })}
+                    onTogglePin={() => togglePinSource(s.id)}
+                  />
+                ))}
+              </section>
+            ))}
+          </div>
+        )}
+
+        {browseTab === "extensions" && (
+          <div className="pb-8">
+            {extensionsPayload?.errors && extensionsPayload.errors.length > 0 && (
+              <div className="mx-6 mt-4 rounded-xl border border-[#F28B82]/30 bg-[#F28B82]/10 px-4 py-2.5 text-xs text-[#F28B82]">
+                {extensionsPayload.errors.join(" · ")}
+              </div>
+            )}
+
+            {!extensionsPayload?.suwayomiConnected && (
+              <div className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#4FD8EB]/20 bg-[#1A1F1F] px-4 py-3 text-xs text-[#899391]">
+                <span>{t("suwayomiRequired")}</span>
+                <button
+                  onClick={() => setBrowseView({ kind: "stores" })}
+                  className="shrink-0 font-semibold text-[#4FD8EB] hover:underline"
+                >
+                  {t("extensionStores")}
+                </button>
+              </div>
+            )}
+
+            {loading && !extensionsPayload ? (
+              <div className="flex h-48 items-center justify-center">
+                <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+              </div>
+            ) : installedExts.length === 0 && availableExtsByLang.length === 0 ? (
+              <div className="flex h-64 flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="text-3xl text-[#899391]">(・_・;)</p>
+                <p className="text-sm text-[#899391]">{t("noExtensionStores")}</p>
+                <button
+                  onClick={() => setBrowseView({ kind: "stores" })}
+                  className="rounded-full bg-[#4FD8EB] px-5 py-2 text-sm font-semibold text-[#00363D] hover:bg-[#52E0C4]"
+                >
+                  {t("extensionStores")}
+                </button>
+              </div>
+            ) : (
+              <>
+                {installedExts.length > 0 && (
+                  <section>
+                    <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">{t("installed")}</h2>
+                    {installedExts.map((ext) => (
+                      <div
+                        key={ext.pkgName}
+                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-[#1A1F1F]"
+                      >
+                        <img
+                          src={ext.iconUrl}
+                          alt=""
+                          className="size-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+                          onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-medium text-[#E1E3E3]">{ext.name}</p>
+                            <span className="rounded bg-[#202626] px-1.5 py-0.5 text-[10px] text-[#899391]">
+                              {ext.repoName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-xs text-[#899391]">
+                            <span>{langLabel(ext.lang)}</span>
+                            <span>{ext.versionName}</span>
+                            {ext.isMixed && (
+                              <span className="rounded bg-[#283131] px-1.5 py-0.5 text-[10px] text-[#E1E3E3]">
+                                {t("mixed")}
+                              </span>
+                            )}
+                            {ext.nsfw && (
+                              <span className="rounded bg-[#F28B82]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#F28B82]">
+                                {t("nsfw18")}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setSelectedExt(ext)}
+                          className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
+                          title={t("settings")}
+                        >
+                          <Settings className="size-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+                )}
+
+                {availableExtsByLang.map(([lang, list]) => (
+                  <section key={lang}>
+                    <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">{langLabel(lang)}</h2>
+                    {list.map((ext) => (
+                      <div
+                        key={ext.pkgName}
+                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-[#1A1F1F]"
+                      >
+                        <img
+                          src={ext.iconUrl}
+                          alt=""
+                          loading="lazy"
+                          className="size-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+                          onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-[#E1E3E3]">{ext.name}</p>
+                          <div className="flex items-center gap-2 text-xs text-[#899391]">
+                            <span>{langLabel(ext.lang)}</span>
+                            <span>{ext.versionName}</span>
+                            {ext.nsfw && (
+                              <span className="rounded bg-[#F28B82]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#F28B82]">
+                                {t("nsfw18")}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            if (!extensionsPayload?.suwayomiConnected) {
+                              showToast(t("suwayomiRequired"));
+                              return;
+                            }
+                            void installExtension(ext.pkgName, ext.apkUrl);
+                          }}
+                          title={t("install")}
+                          className="rounded-full p-2 text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+                        >
+                          <Download className="size-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+
+        {browseTab === "migrate" && (
+          <div className="pb-6">
+            <div className="flex items-center gap-2 px-6 py-3">
+              <p className="flex-1 text-sm font-semibold text-[#899391]">{t("selectSourceMigrate")}</p>
+              <button
+                onClick={() => setMigrateSort((s) => (s === "alpha" ? "count" : "alpha"))}
+                className="rounded-full px-2.5 py-1 text-xs font-medium text-[#E1E3E3] hover:bg-white/5"
+                title={t("sort")}
+              >
+                {migrateSort === "alpha" ? "A-Z" : "#"}
+              </button>
+              <button
+                onClick={() => setMigrateAsc((a) => !a)}
+                className="rounded-full p-1.5 text-[#E1E3E3] hover:bg-white/5"
+                title={t("sort")}
+              >
+                {migrateAsc ? <ArrowUp className="size-4" /> : <ArrowDown className="size-4" />}
+              </button>
+            </div>
+            {migrateGroups.length === 0 ? (
+              <p className="pt-16 text-center text-sm text-[#899391]">{t("noMigrateSources")}</p>
+            ) : (
+              <div>
+                {migrateGroups.map((g) => {
+                  const expanded = selectedMigrateSource === g.sourceId;
+                  const entries = expanded ? library.filter((m) => m.sourceId === g.sourceId) : [];
+                  return (
+                    <div key={g.sourceId}>
+                      <button
+                        onClick={() => setSelectedMigrateSource(expanded ? null : g.sourceId)}
+                        className="flex w-full items-center gap-3.5 px-6 py-3 text-start hover:bg-[#1A1F1F]"
+                      >
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#18544E] text-sm font-bold text-[#4FD8EB]">
+                          {g.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-[#E1E3E3]">{g.name}</p>
+                          <p className="text-xs text-[#899391]">{langLabel(g.lang)}</p>
+                        </div>
+                        <span className="rounded-full bg-[#4FD8EB] px-2.5 py-0.5 text-xs font-bold text-[#00363D]">
+                          {g.count}
+                        </span>
+                      </button>
+                      {expanded && (
+                        <div className="border-y border-white/5 bg-[#1A1F1F]/60 px-6 py-2">
+                          {entries.map((m) => (
+                            <div key={m.id} className="flex items-center justify-between py-2">
+                              <span className="truncate text-sm text-[#E1E3E3]">{m.title}</span>
+                              <button
+                                onClick={() => setBrowseView({ kind: "globalSearch", initialQuery: m.title })}
+                                className="flex items-center gap-1.5 rounded-full bg-[#18544E] px-3 py-1 text-xs font-medium text-[#4FD8EB] hover:bg-[#4FD8EB]/20"
+                              >
+                                <ArrowUpDown className="size-3.5" />
+                                {t("migrate")}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Extension Language Filter Modal */}
+      {extFilterOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setExtFilterOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-[#202626] p-5 shadow-2xl">
+            <h3 className="mb-3 text-base font-semibold text-[#E1E3E3]">{t("filter")}</h3>
+            <div className="max-h-72 space-y-1 overflow-y-auto">
+              {allExtLangs.map((lang) => {
+                const enabled = !disabledLanguages.includes(lang);
+                return (
+                  <label key={lang} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2 hover:bg-white/5">
+                    <span className="text-sm text-[#E1E3E3]">{langLabel(lang)}</span>
+                    <Switch checked={enabled} onChange={() => toggleLanguageEnabled(lang)} />
+                  </label>
+                );
+              })}
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button onClick={() => setExtFilterOpen(false)} className="rounded-full px-4 py-1.5 text-sm font-medium text-[#4FD8EB]">
+                {t("confirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Installed Extension Details Modal */}
+      {selectedExt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setSelectedExt(null)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-[#202626] p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <img src={selectedExt.iconUrl} alt="" className="size-12 rounded-xl bg-[#111414]" />
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-base font-semibold text-[#E1E3E3]">{selectedExt.name}</h3>
+                <p className="truncate text-xs text-[#899391]">
+                  {selectedExt.pkgName} · {selectedExt.versionName}
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setSelectedExt(null)}
+                className="rounded-full px-4 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-white/5"
+              >
+                {t("cancel")}
+              </button>
+              <button
+                onClick={() => {
+                  const pkg = selectedExt.pkgName;
+                  setSelectedExt(null);
+                  void uninstallExtension(pkg);
+                }}
+                className="rounded-full bg-[#F28B82] px-4 py-2 text-sm font-semibold text-[#111414]"
+              >
+                {t("uninstall")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SourceRow({
+  source,
+  pinned,
+  onOpen,
+  onTogglePin,
+}: {
+  source: SourceInfo;
+  pinned: boolean;
+  onOpen: (mode: "popular" | "latest") => void;
+  onTogglePin: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-[#1A1F1F]">
+      <button onClick={() => onOpen("popular")} className="flex min-w-0 flex-1 items-center gap-3.5 text-start">
+        <SourceBadge src={source} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-[#E1E3E3]">
+            {source.isLocal ? t("localSource") : source.name}
+          </p>
+          <p className="text-xs text-[#899391]">{langLabel(source.lang)}</p>
+        </div>
+      </button>
+      {!source.isLocal && (
+        <button
+          onClick={() => onOpen("latest")}
+          className="rounded-full px-3 py-1.5 text-xs font-semibold text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+        >
+          {t("latest")}
+        </button>
+      )}
+      <button
+        onClick={onTogglePin}
+        title={t("pinned")}
+        className={`rounded-full p-2 transition hover:bg-white/5 ${
+          pinned ? "text-[#4FD8EB]" : "text-[#899391]"
+        }`}
+      >
+        {pinned ? <Check className="size-4 hidden" /> : null}
+        <Pin className={`size-4 ${pinned ? "fill-current" : ""}`} />
+      </button>
+    </div>
+  );
+}
+
