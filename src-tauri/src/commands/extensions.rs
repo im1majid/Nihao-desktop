@@ -1,0 +1,344 @@
+use crate::db::queries;
+use crate::error::AppResult;
+use crate::extensions as ext_repo;
+use crate::models::*;
+use crate::sources::suwayomi::{self, SuwayomiBridge};
+use crate::AppState;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+use tauri::State;
+use tokio::task::JoinSet;
+
+/// Per-source search budget: slow or Cloudflare-blocked sources fail fast instead of hanging
+/// the whole Global Search.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Runs one source search under `SEARCH_TIMEOUT`.
+async fn search_with_timeout(
+    source: std::sync::Arc<dyn crate::sources::MangaSource>,
+    query: &str,
+) -> AppResult<Vec<RemoteMangaItem>> {
+    match tokio::time::timeout(SEARCH_TIMEOUT, source.browse("search", Some(query), 1)).await {
+        Ok(res) => res,
+        Err(_) => Err(crate::error::AppError::Source(format!(
+            "Timed out after {}s",
+            SEARCH_TIMEOUT.as_secs()
+        ))),
+    }
+}
+
+/// Re-sends the saved store URLs to Suwayomi. Holds the extension lock so a repo sync never
+/// overlaps an install/uninstall/update.
+async fn sync_repos(state: &AppState) {
+    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
+        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
+        let _guard = state.ext_lock.lock().await;
+        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
+    }
+}
+
+#[tauri::command]
+pub async fn get_extension_repos(state: State<'_, AppState>) -> AppResult<Vec<ExtensionRepo>> {
+    state.db.with(|c| queries::get_extension_repos(c))
+}
+
+#[tauri::command]
+pub async fn add_extension_repo(state: State<'_, AppState>, index_url: String) -> AppResult<ExtensionRepo> {
+    let repo = ext_repo::fetch_and_validate_repo(&state.http, &index_url).await?;
+    let inserted = state.db.with(|c| queries::insert_extension_repo(c, &repo))?;
+    sync_repos(&state).await;
+    Ok(inserted)
+}
+
+#[tauri::command]
+pub async fn delete_extension_repo(state: State<'_, AppState>, repo_id: i64) -> AppResult<()> {
+    state.db.with(|c| queries::delete_extension_repo(c, repo_id))?;
+    sync_repos(&state).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn fetch_extensions(state: State<'_, AppState>) -> AppResult<ExtensionsPayload> {
+    let repos = state.db.with(|c| queries::get_extension_repos(c))?;
+    let mut set = JoinSet::new();
+    for repo in repos {
+        let http = state.http.clone();
+        set.spawn(async move {
+            let name = repo.name.clone();
+            let res = ext_repo::fetch_repo_extensions(&http, &repo).await;
+            (name, res)
+        });
+    }
+
+    let mut by_pkg: HashMap<String, ExtensionItem> = HashMap::new();
+    let mut errors = Vec::new();
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok((_, Ok(items))) => {
+                for item in items {
+                    by_pkg.entry(item.pkg_name.clone()).or_insert(item);
+                }
+            }
+            Ok((name, Err(e))) => errors.push(format!("{name}: {e}")),
+            Err(e) => errors.push(e.to_string()),
+        }
+    }
+
+    let suwayomi_exts = state.sources.suwayomi_bridge().list_extensions().await;
+    let suwayomi_connected = suwayomi_exts.is_ok();
+    if let Ok(list) = suwayomi_exts {
+        for se in list {
+            if let Some(existing) = by_pkg.get_mut(&se.pkg_name) {
+                existing.installed = se.installed;
+                existing.has_update = se.has_update;
+                if se.installed && existing.version_name.is_empty() {
+                    existing.version_name = se.version_name;
+                    existing.version_code = se.version_code;
+                }
+            } else {
+                by_pkg.insert(
+                    se.pkg_name.clone(),
+                    ExtensionItem {
+                        name: se.name,
+                        pkg_name: se.pkg_name,
+                        apk_url: String::new(),
+                        icon_url: se.icon_url,
+                        version_name: se.version_name,
+                        version_code: se.version_code,
+                        lang: se.lang,
+                        nsfw: se.nsfw,
+                        is_mixed: false,
+                        repo_name: "Suwayomi".into(),
+                        installed: se.installed,
+                        has_update: se.has_update,
+                        sources: Vec::new(),
+                    },
+                );
+            }
+        }
+    }
+
+    let mut installed = Vec::new();
+    let mut available = Vec::new();
+    for item in by_pkg.into_values() {
+        if item.installed {
+            installed.push(item);
+        } else {
+            available.push(item);
+        }
+    }
+    installed.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    available.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+    Ok(ExtensionsPayload {
+        installed,
+        available,
+        suwayomi_connected,
+        errors,
+    })
+}
+
+#[tauri::command]
+pub async fn install_extension(
+    state: State<'_, AppState>,
+    pkg_name: String,
+    apk_url: Option<String>,
+) -> AppResult<()> {
+    // Serialize every extension file operation: Suwayomi writing two `.jar`s at once (or one
+    // while another request deletes it) fails on Windows with a sharing violation.
+    let _guard = state.ext_lock.lock().await;
+    state
+        .sources
+        .suwayomi_bridge()
+        .install_extension(&pkg_name, apk_url.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn uninstall_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
+    let _guard = state.ext_lock.lock().await;
+    state.sources.suwayomi_bridge().uninstall_extension(&pkg_name).await
+}
+
+#[tauri::command]
+pub async fn update_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
+    let _guard = state.ext_lock.lock().await;
+    state.sources.suwayomi_bridge().update_extension(&pkg_name).await
+}
+
+#[tauri::command]
+pub async fn get_suwayomi_url(state: State<'_, AppState>) -> AppResult<String> {
+    Ok(state.sources.suwayomi_url())
+}
+
+#[tauri::command]
+pub async fn set_suwayomi_url(state: State<'_, AppState>, url: String) -> AppResult<String> {
+    let normalized = state.sources.set_suwayomi_url(&url)?;
+    state
+        .db
+        .with(|c| queries::set_setting(c, "suwayomi_url", &normalized))?;
+    Ok(normalized)
+}
+
+#[tauri::command]
+pub async fn check_suwayomi_status(
+    state: State<'_, AppState>,
+    url: Option<String>,
+) -> AppResult<SuwayomiStatus> {
+    let bridge = match url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(u) => SuwayomiBridge::new(state.http.clone(), suwayomi::normalize_url(u)?),
+        None => state.sources.suwayomi_bridge(),
+    };
+    Ok(bridge.check_status().await)
+}
+
+#[tauri::command]
+pub async fn browse_source(
+    state: State<'_, AppState>,
+    source_id: String,
+    mode: String,
+    query: Option<String>,
+    page: Option<u32>,
+) -> AppResult<Vec<RemoteMangaItem>> {
+    let source = state.sources.get(&source_id)?;
+    let mut items = source.browse(&mode, query.as_deref(), page.unwrap_or(1)).await?;
+    let favs = state.db.with(|c| queries::favorite_urls(c, &source_id))?;
+    for item in &mut items {
+        item.in_library = favs.contains(&item.url);
+    }
+    Ok(items)
+}
+
+#[tauri::command]
+pub async fn global_search(
+    state: State<'_, AppState>,
+    query: String,
+    source_ids: Vec<String>,
+) -> AppResult<Vec<GlobalSearchResult>> {
+    let q = query.trim().to_string();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut all_sources = state.sources.list();
+    if let Ok(suwayomi) = state.sources.suwayomi_bridge().list_sources().await {
+        all_sources.extend(suwayomi);
+    }
+    let meta: HashMap<String, SourceInfo> = all_sources.into_iter().map(|s| (s.id.clone(), s)).collect();
+
+    let targets: Vec<String> = if source_ids.is_empty() {
+        meta.values().filter(|s| !s.is_local).map(|s| s.id.clone()).collect()
+    } else {
+        source_ids
+    };
+
+    let mut set = JoinSet::new();
+    for (idx, sid) in targets.into_iter().enumerate() {
+        let Ok(source) = state.sources.get(&sid) else {
+            continue;
+        };
+        if source.is_local() {
+            continue;
+        }
+        let info = meta.get(&sid).cloned();
+        let query_clone = q.clone();
+        set.spawn(async move {
+            let res = search_with_timeout(source, &query_clone).await;
+            (idx, sid, info, res)
+        });
+    }
+
+    let mut collected: Vec<(usize, GlobalSearchResult)> = Vec::new();
+    let mut fav_cache: HashMap<String, HashSet<String>> = HashMap::new();
+    while let Some(joined) = set.join_next().await {
+        let Ok((idx, sid, info, res)) = joined else { continue };
+        let (source_name, lang) = info
+            .map(|i| (i.name, i.lang))
+            .unwrap_or_else(|| (sid.clone(), "other".into()));
+        let result = match res {
+            Ok(mut items) => {
+                let favs = match fav_cache.get(&sid) {
+                    Some(f) => f,
+                    None => {
+                        let f = state.db.with(|c| queries::favorite_urls(c, &sid))?;
+                        fav_cache.entry(sid.clone()).or_insert(f)
+                    }
+                };
+                for item in &mut items {
+                    item.in_library = favs.contains(&item.url);
+                }
+                GlobalSearchResult {
+                    source_id: sid,
+                    source_name,
+                    lang,
+                    items,
+                    error: None,
+                }
+            }
+            Err(e) => GlobalSearchResult {
+                source_id: sid,
+                source_name,
+                lang,
+                items: Vec::new(),
+                error: Some(e.to_string()),
+            },
+        };
+        collected.push((idx, result));
+    }
+
+    collected.sort_by_key(|(idx, _)| *idx);
+    Ok(collected.into_iter().map(|(_, r)| r).collect())
+}
+
+/// Searches a single source (with the per-source timeout). The frontend fires one call per
+/// enabled source concurrently so each row renders as soon as its own source answers.
+#[tauri::command]
+pub async fn search_source(
+    state: State<'_, AppState>,
+    source_id: String,
+    query: String,
+) -> AppResult<GlobalSearchResult> {
+    let q = query.trim().to_string();
+    let source = state.sources.get(&source_id)?;
+    let res = if q.is_empty() {
+        Ok(Vec::new())
+    } else {
+        search_with_timeout(source, &q).await
+    };
+    Ok(match res {
+        Ok(mut items) => {
+            let favs = state.db.with(|c| queries::favorite_urls(c, &source_id))?;
+            for item in &mut items {
+                item.in_library = favs.contains(&item.url);
+            }
+            GlobalSearchResult {
+                source_id,
+                source_name: String::new(),
+                lang: String::new(),
+                items,
+                error: None,
+            }
+        }
+        Err(e) => GlobalSearchResult {
+            source_id,
+            source_name: String::new(),
+            lang: String::new(),
+            items: Vec::new(),
+            error: Some(e.to_string()),
+        },
+    })
+}
+
+#[tauri::command]
+pub async fn open_remote_manga(
+    state: State<'_, AppState>,
+    source_id: String,
+    manga_url: String,
+) -> AppResult<MangaDetail> {
+    let source = state.sources.get(&source_id)?;
+    let info = source.get_manga_info(&manga_url).await?;
+    state.db.with(|c| {
+        let id = queries::upsert_manga(c, &source_id, &info, false)?;
+        queries::get_manga_detail(c, id)
+    })
+}
