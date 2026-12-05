@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { X } from "lucide-react";
 import { useEffect } from "react";
+import EngineSetupScreen from "./components/EngineSetupScreen";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ui";
 import type { ReaderChanged, ReaderRequest } from "./lib/readerWindow";
@@ -171,6 +172,7 @@ export default function App() {
         <ToastBanner toast={toast} />
         <ConfirmHost />
       </main>
+      <EngineSetupScreen />
     </div>
   );
 }

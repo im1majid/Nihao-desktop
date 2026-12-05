@@ -180,8 +180,13 @@ export interface DownloadItem {
 }
 
 export interface EngineStatus {
-  status: "starting" | "ready" | "error";
+  /** `setup` / `setup_error`: the first-run download of Suwayomi-Server and its Java runtime. */
+  status: "starting" | "setup" | "ready" | "error" | "setup_error";
   message: string | null;
+  stage?: "download" | "extract" | "verify" | null;
+  progress?: number | null;
+  doneBytes?: number | null;
+  totalBytes?: number | null;
 }
 
 export interface TrackStatus {

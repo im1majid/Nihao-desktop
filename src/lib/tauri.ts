@@ -154,4 +154,5 @@ export const api = {
   openRemoteManga: (sourceId: string, mangaUrl: string) =>
     call<MangaDetail>("open_remote_manga", { sourceId, mangaUrl }),
   getEngineStatus: () => call<EngineStatus>("get_engine_status"),
+  retryEngineSetup: () => call<void>("retry_engine_setup"),
 };

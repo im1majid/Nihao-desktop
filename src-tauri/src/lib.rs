@@ -1,6 +1,7 @@
 mod cache;
 mod commands;
 mod db;
+mod engine_setup;
 mod error;
 mod extensions;
 mod models;
@@ -13,12 +14,18 @@ use db::{queries, Db};
 use error::{AppError, AppResult};
 use sources::SourceRegistry;
 use std::sync::Arc;
-use suwayomi_process::{EngineStatus, SuwayomiProcessManager};
+use suwayomi_process::{EngineStatus, LaunchConfig, SuwayomiProcessManager};
 use tauri::{http, Manager};
 
 #[tauri::command]
 fn get_engine_status(engine: tauri::State<'_, Arc<SuwayomiProcessManager>>) -> EngineStatus {
     engine.status()
+}
+
+/// Retries the first-run engine setup (or launch) after it failed.
+#[tauri::command]
+fn retry_engine_setup(engine: tauri::State<'_, Arc<SuwayomiProcessManager>>) {
+    engine.retry();
 }
 
 pub struct AppState {
@@ -150,7 +157,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let http = reqwest::Client::builder()
-                .user_agent("MihonDesktop/0.1.0")
+                .user_agent(concat!("MihonDesktop/", env!("CARGO_PKG_VERSION")))
                 .build()?;
             let db = Arc::new(Db::open(&dir.join("mihon.db"))?);
             let sources = Arc::new(SourceRegistry::new(http.clone()));
@@ -160,12 +167,13 @@ pub fn run() {
             let suwayomi_url = sources.suwayomi_url();
             let engine = Arc::new(SuwayomiProcessManager::new());
             app.manage(engine.clone());
-            engine.start_in_background(
-                http.clone(),
-                SuwayomiProcessManager::resolve_suwayomi_dir(app.handle()),
-                dir.join("suwayomi-data"),
-                suwayomi_url,
-            );
+            engine.start_in_background(LaunchConfig {
+                http: http.clone(),
+                bundled_dir: SuwayomiProcessManager::resolve_bundled_dir(app.handle()),
+                engine_dir: dir.join("engine"),
+                data_dir: dir.join("suwayomi-data"),
+                base_url: suwayomi_url,
+            });
             app.manage(AppState {
                 db,
                 sources,
@@ -260,11 +268,14 @@ pub fn run() {
             ext_cmds::global_search,
             ext_cmds::open_remote_manga,
             get_engine_status,
+            retry_engine_setup,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mihon Desktop")
         .run(|app_handle, event| {
-            if let tauri::RunEvent::Exit = event {
+            // Stop java.exe however the app ends: last window closed (main or pop-out reader),
+            // app.exit(), or the OS asking it to quit. ExitRequested comes first; Exit always.
+            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 if let Some(engine) = app_handle.try_state::<Arc<SuwayomiProcessManager>>() {
                     engine.shutdown();
                 }

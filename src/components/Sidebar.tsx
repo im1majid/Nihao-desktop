@@ -45,8 +45,10 @@ export default function Sidebar() {
           void checkSuwayomi();
           return;
         }
-        if (s.status === "starting") {
-          timer = setTimeout(() => void poll(), 1500);
+        // Keep polling while starting, during first-run setup, and after a setup error
+        // (the setup screen's Retry restarts it).
+        if (s.status === "starting" || s.status === "setup" || s.status === "setup_error") {
+          timer = setTimeout(() => void poll(), s.status === "setup" ? 500 : 1500);
         }
       } catch {
         if (active) timer = setTimeout(() => void poll(), 2000);
@@ -139,7 +141,7 @@ export default function Sidebar() {
             sidebarCollapsed ? "justify-center" : "gap-2.5 px-3.5"
           }`}
         >
-          {engine.status === "starting" ? (
+          {engine.status === "starting" || engine.status === "setup" ? (
             <Loader2 className="size-3.5 shrink-0 animate-spin text-m-primary" />
           ) : (
             <span
@@ -152,9 +154,11 @@ export default function Sidebar() {
             <span className="truncate">
               {engine.status === "starting"
                 ? "Starting engine…"
-                : engine.status === "ready"
-                  ? "Engine ready"
-                  : "Engine error"}
+                : engine.status === "setup"
+                  ? "Setting up engine…"
+                  : engine.status === "ready"
+                    ? "Engine ready"
+                    : "Engine error"}
             </span>
           )}
         </div>
