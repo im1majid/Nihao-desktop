@@ -26,6 +26,9 @@ pub struct AppState {
     pub sources: Arc<SourceRegistry>,
     pub cache: PageCache,
     pub http: reqwest::Client,
+    /// Serializes Suwayomi extension install/uninstall/update and repo syncs, so the server never
+    /// writes or deletes extension `.jar` files concurrently (Windows file-lock errors).
+    pub ext_lock: tokio::sync::Mutex<()>,
 }
 
 struct Served {
@@ -168,6 +171,7 @@ pub fn run() {
                 sources,
                 cache: PageCache::new(),
                 http,
+                ext_lock: tokio::sync::Mutex::new(()),
             });
             Ok(())
         })
@@ -212,6 +216,8 @@ pub fn run() {
             ext_cmds::fetch_extensions,
             ext_cmds::install_extension,
             ext_cmds::uninstall_extension,
+            ext_cmds::update_extension,
+            ext_cmds::search_source,
             ext_cmds::get_suwayomi_url,
             ext_cmds::set_suwayomi_url,
             ext_cmds::check_suwayomi_status,

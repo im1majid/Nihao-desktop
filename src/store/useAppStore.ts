@@ -10,6 +10,7 @@ import type {
   ExtensionRepo,
   ExtensionsPayload,
   FitMode,
+  GlobalSearchResult,
   HistoryEntry,
   Language,
   LibrarySort,
@@ -19,6 +20,7 @@ import type {
   NavTab,
   Page,
   ReaderMode,
+  RemoteMangaItem,
   SourceInfo,
   SuwayomiStatus,
   UpdateEntry,
@@ -41,6 +43,43 @@ export type BrowseView =
   | { kind: "globalSearch"; initialQuery?: string }
   | { kind: "sourcesFilter" }
   | { kind: "source"; source: SourceInfo; mode: "popular" | "latest" };
+
+export type GlobalSearchChip = "pinned" | "all" | "hasResults";
+
+/** One source row in Global Search; `pending` rows render a spinner until that source answers. */
+export interface GlobalSearchRow {
+  sourceId: string;
+  sourceName: string;
+  lang: string;
+  status: "pending" | "done" | "error";
+  items: RemoteMangaItem[];
+  error: string | null;
+}
+
+/**
+ * Global Search lives in the store (not component state) so opening a manga and pressing Back
+ * returns to the exact same results, filters and scroll position without re-fetching.
+ */
+export interface GlobalSearchState {
+  query: string;
+  submittedQuery: string;
+  chip: GlobalSearchChip;
+  rows: GlobalSearchRow[];
+  scrollTop: number;
+  /** Bumped per search so late answers from an older search are ignored. */
+  runId: number;
+}
+
+export type ExtensionOp = "install" | "uninstall" | "update";
+
+const emptyGlobalSearch = (): GlobalSearchState => ({
+  query: "",
+  submittedQuery: "",
+  chip: "all",
+  rows: [],
+  scrollTop: 0,
+  runId: 0,
+});
 
 interface ReaderState {
   chapter: Chapter;
@@ -82,6 +121,9 @@ interface AppStore {
   libraryStats: LibraryStats | null;
   lastLibraryUpdate: number | null;
   downloadQueue: DownloadItem[];
+  globalSearch: GlobalSearchState;
+  /** In-flight extension operations by pkgName; their buttons stay disabled until done. */
+  extensionOps: Record<string, ExtensionOp>;
 
   // navigation / ui
   activeTab: NavTab;
@@ -152,8 +194,16 @@ interface AppStore {
   loadExtensions: () => Promise<void>;
   installExtension: (pkgName: string, apkUrl?: string) => Promise<void>;
   uninstallExtension: (pkgName: string) => Promise<void>;
+  updateExtension: (pkgName: string) => Promise<void>;
   saveSuwayomiUrl: (url: string) => Promise<void>;
   checkSuwayomi: (url?: string) => Promise<SuwayomiStatus | null>;
+
+  // global search
+  setGlobalSearchQuery: (q: string) => void;
+  setGlobalSearchChip: (c: GlobalSearchChip) => void;
+  setGlobalSearchScroll: (top: number) => void;
+  runGlobalSearch: (q: string) => Promise<void>;
+  resetGlobalSearch: () => void;
 
   // manga & reader
   openManga: (id: number) => Promise<void>;
@@ -170,6 +220,25 @@ interface AppStore {
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Slightly above the backend's 15s per-source timeout, in case the IPC call itself stalls. */
+const CLIENT_SEARCH_TIMEOUT_MS = 17_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(`Timed out after ${Math.round(ms / 1000)}s`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(id);
+        reject(e);
+      },
+    );
+  });
+}
+
 export const useAppStore = create<AppStore>()(
   persist(
     (set, get) => {
@@ -178,6 +247,23 @@ export const useAppStore = create<AppStore>()(
           await fn();
         } catch (e) {
           set({ error: errMsg(e) });
+        }
+      };
+
+      /** Runs one extension action, ignoring repeat clicks while the same package is busy. */
+      const runExtensionOp = async (pkgName: string, op: ExtensionOp, fn: () => Promise<void>) => {
+        if (get().extensionOps[pkgName]) return;
+        set((s) => ({ extensionOps: { ...s.extensionOps, [pkgName]: op } }));
+        try {
+          await guard(async () => {
+            await fn();
+            await Promise.all([get().loadExtensions(), get().loadSources()]);
+          });
+        } finally {
+          set((s) => {
+            const { [pkgName]: _done, ...rest } = s.extensionOps;
+            return { extensionOps: rest };
+          });
         }
       };
 
@@ -214,6 +300,8 @@ export const useAppStore = create<AppStore>()(
         libraryStats: null,
         lastLibraryUpdate: null,
         downloadQueue: [],
+        globalSearch: emptyGlobalSearch(),
+        extensionOps: {},
 
         activeTab: "library",
         browseTab: "sources",
@@ -384,15 +472,11 @@ export const useAppStore = create<AppStore>()(
             }
           }),
         installExtension: (pkgName, apkUrl) =>
-          guard(async () => {
-            await api.installExtension(pkgName, apkUrl);
-            await Promise.all([get().loadExtensions(), get().loadSources()]);
-          }),
+          runExtensionOp(pkgName, "install", () => api.installExtension(pkgName, apkUrl)),
         uninstallExtension: (pkgName) =>
-          guard(async () => {
-            await api.uninstallExtension(pkgName);
-            await Promise.all([get().loadExtensions(), get().loadSources()]);
-          }),
+          runExtensionOp(pkgName, "uninstall", () => api.uninstallExtension(pkgName)),
+        updateExtension: (pkgName) =>
+          runExtensionOp(pkgName, "update", () => api.updateExtension(pkgName)),
         saveSuwayomiUrl: (url) =>
           guard(async () => {
             const normalized = await api.setSuwayomiUrl(url);
@@ -409,6 +493,65 @@ export const useAppStore = create<AppStore>()(
             set({ error: errMsg(e) });
             return null;
           }
+        },
+
+        setGlobalSearchQuery: (query) => set((s) => ({ globalSearch: { ...s.globalSearch, query } })),
+        setGlobalSearchChip: (chip) => set((s) => ({ globalSearch: { ...s.globalSearch, chip } })),
+        setGlobalSearchScroll: (scrollTop) => set((s) => ({ globalSearch: { ...s.globalSearch, scrollTop } })),
+        resetGlobalSearch: () => set({ globalSearch: emptyGlobalSearch() }),
+        runGlobalSearch: async (qStr) => {
+          const query = qStr.trim();
+          if (!query) return;
+          const { sources, disabledLanguages, disabledSourceIds, pinnedSourceIds, globalSearch } = get();
+          const targets = sources
+            .filter((s) => !s.isLocal && !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id))
+            .filter((s) => (globalSearch.chip === "pinned" ? pinnedSourceIds.includes(s.id) : true));
+          const runId = globalSearch.runId + 1;
+          set({
+            globalSearch: {
+              ...globalSearch,
+              query: qStr,
+              submittedQuery: query,
+              scrollTop: 0,
+              runId,
+              rows: targets.map((s) => ({
+                sourceId: s.id,
+                sourceName: s.name,
+                lang: s.lang,
+                status: "pending",
+                items: [],
+                error: null,
+              })),
+            },
+          });
+
+          const apply = (sourceId: string, res: Pick<GlobalSearchResult, "items" | "error">) =>
+            set((s) => {
+              if (s.globalSearch.runId !== runId) return s; // a newer search replaced this one
+              return {
+                globalSearch: {
+                  ...s.globalSearch,
+                  rows: s.globalSearch.rows.map((r) =>
+                    r.sourceId === sourceId
+                      ? { ...r, status: res.error ? "error" : "done", items: res.items ?? [], error: res.error }
+                      : r,
+                  ),
+                },
+              };
+            });
+
+          // All sources fire at once; each row fills in as soon as its own source answers.
+          // The backend enforces a 15s per-source timeout; this is only a safety net.
+          await Promise.allSettled(
+            targets.map(async (s) => {
+              try {
+                const res = await withTimeout(api.searchSource(s.id, query), CLIENT_SEARCH_TIMEOUT_MS);
+                apply(s.id, res);
+              } catch (e) {
+                apply(s.id, { items: [], error: errMsg(e) });
+              }
+            }),
+          );
         },
 
         openManga: (id) =>

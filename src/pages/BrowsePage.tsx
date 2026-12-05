@@ -19,14 +19,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Switch from "../components/Switch";
 import { api, getProxyUrl } from "../lib/tauri";
-import { useAppStore, useT } from "../store/useAppStore";
+import { useAppStore, useT, type GlobalSearchRow } from "../store/useAppStore";
 import type {
   BrowseTab,
   ExtensionItem,
-  GlobalSearchResult,
   RemoteMangaItem,
   SourceInfo,
 } from "../types/manga";
@@ -309,40 +308,63 @@ function GlobalSearchView({
   onBack: () => void;
 }) {
   const t = useT();
-  const { sources, pinnedSourceIds, disabledSourceIds, disabledLanguages, openRemoteManga } = useAppStore();
-  const [query, setQuery] = useState(initialQuery);
-  const [chip, setChip] = useState<"pinned" | "all" | "hasResults">("all");
-  const [results, setResults] = useState<GlobalSearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
+  const {
+    pinnedSourceIds,
+    globalSearch,
+    openRemoteManga,
+    setGlobalSearchQuery,
+    setGlobalSearchChip,
+    setGlobalSearchScroll,
+    runGlobalSearch,
+  } = useAppStore();
+  const { query, submittedQuery, chip, rows, scrollTop, runId } = globalSearch;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const lastScroll = useRef(scrollTop);
+  const mountedRunId = useRef(runId);
 
-  const runSearch = async (qStr: string) => {
-    const trimmed = qStr.trim();
-    if (!trimmed) return;
-    setSearching(true);
-    try {
-      const enabledIds = sources
-        .filter((s) => !s.isLocal && !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id))
-        .filter((s) => (chip === "pinned" ? pinnedSourceIds.includes(s.id) : true))
-        .map((s) => s.id);
-      const res = await api.globalSearch(trimmed, enabledIds);
-      setResults(res);
-    } finally {
-      setSearching(false);
-    }
-  };
-
+  // Migrate passes a title in: search it once. Coming Back from a manga keeps the same
+  // initialQuery, which already matches submittedQuery, so nothing is re-fetched.
   useEffect(() => {
-    if (initialQuery.trim()) void runSearch(initialQuery);
+    const q = initialQuery.trim();
+    if (q && q !== submittedQuery) void runGlobalSearch(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery]);
 
+  // Restore the scroll position before paint; save it when leaving (e.g. opening a manga).
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = lastScroll.current;
+    return () => {
+      // Skip when Back already cleared the search; otherwise remember where we were.
+      if (useAppStore.getState().globalSearch.rows.length > 0) setGlobalSearchScroll(lastScroll.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A new search (not the one we came Back to) starts again from the top.
+  useEffect(() => {
+    if (runId === mountedRunId.current) return;
+    mountedRunId.current = runId;
+    lastScroll.current = 0;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [runId]);
+
+  const pendingCount = rows.filter((r) => r.status === "pending").length;
+  const searching = pendingCount > 0;
+
   const displayed = useMemo(() => {
-    return results.filter((r) => {
+    const visible = rows.filter((r) => {
       if (chip === "pinned" && !pinnedSourceIds.includes(r.sourceId)) return false;
-      if (chip === "hasResults" && r.items.length === 0) return false;
+      if (chip === "hasResults" && (r.status !== "done" || r.items.length === 0)) return false;
       return true;
     });
-  }, [results, chip, pinnedSourceIds]);
+    // Sources with results first, then still-loading ones, then empty/failed ones.
+    const rank = (r: GlobalSearchRow) =>
+      r.status === "done" && r.items.length > 0 ? 0 : r.status === "pending" ? 1 : 2;
+    return visible
+      .map((r, i) => ({ r, i }))
+      .sort((x, y) => rank(x.r) - rank(y.r) || x.i - y.i)
+      .map((x) => x.r);
+  }, [rows, chip, pinnedSourceIds]);
 
   const chipBtn = (active: boolean) =>
     `rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
@@ -358,49 +380,66 @@ function GlobalSearchView({
         <div className="flex flex-1 items-center gap-2 rounded-full bg-[#202626] px-4 py-1.5">
           <Search className="size-4 text-[#899391]" />
           <input
-            autoFocus
+            autoFocus={rows.length === 0}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => setGlobalSearchQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") void runSearch(query);
+              if (e.key === "Enter") void runGlobalSearch(query);
             }}
             placeholder={t("globalSearch")}
             className="flex-1 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
           />
           {query && (
-            <button onClick={() => setQuery("")} className="rounded-full p-0.5 text-[#899391] hover:text-[#E1E3E3]">
+            <button
+              onClick={() => setGlobalSearchQuery("")}
+              className="rounded-full p-0.5 text-[#899391] hover:text-[#E1E3E3]"
+            >
               <X className="size-4" />
             </button>
           )}
         </div>
         <button
-          onClick={() => void runSearch(query)}
-          disabled={searching || !query.trim()}
+          onClick={() => void runGlobalSearch(query)}
+          disabled={!query.trim()}
           className="rounded-full bg-[#4FD8EB] px-4 py-1.5 text-xs font-semibold text-[#00363D] hover:bg-[#52E0C4] disabled:opacity-50"
         >
-          {searching ? <Loader2 className="size-4 animate-spin" /> : t("search")}
+          {t("search")}
         </button>
       </header>
 
       <div className="flex items-center gap-2 border-b border-white/5 px-6 py-2.5">
-        <button onClick={() => setChip("pinned")} className={chipBtn(chip === "pinned")}>
+        <button onClick={() => setGlobalSearchChip("pinned")} className={chipBtn(chip === "pinned")}>
           {t("pinned")}
         </button>
-        <button onClick={() => setChip("all")} className={chipBtn(chip === "all")}>
+        <button onClick={() => setGlobalSearchChip("all")} className={chipBtn(chip === "all")}>
           {t("all")}
         </button>
-        <button onClick={() => setChip("hasResults")} className={chipBtn(chip === "hasResults")}>
+        <button onClick={() => setGlobalSearchChip("hasResults")} className={chipBtn(chip === "hasResults")}>
           {t("hasResults")}
         </button>
+        {searching && (
+          <span className="ms-auto flex items-center gap-1.5 text-xs text-[#899391]">
+            <Loader2 className="size-3.5 animate-spin text-[#4FD8EB]" />
+            {rows.length - pendingCount}/{rows.length}
+          </span>
+        )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        {searching && displayed.length === 0 ? (
-          <div className="flex h-40 items-center justify-center">
-            <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
-          </div>
-        ) : displayed.length === 0 ? (
-          <p className="pt-16 text-center text-sm text-[#899391]">{t("noResults")}</p>
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          lastScroll.current = e.currentTarget.scrollTop;
+        }}
+        className="flex-1 overflow-y-auto p-6"
+      >
+        {displayed.length === 0 ? (
+          searching ? (
+            <div className="flex h-40 items-center justify-center">
+              <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+            </div>
+          ) : (
+            <p className="pt-16 text-center text-sm text-[#899391]">{submittedQuery ? t("noResults") : ""}</p>
+          )
         ) : (
           <div className="space-y-6">
             {displayed.map((r) => (
@@ -410,9 +449,13 @@ function GlobalSearchView({
                     <h3 className="text-sm font-semibold text-[#E1E3E3]">{r.sourceName}</h3>
                     <p className="text-xs text-[#899391]">{langLabel(r.lang)}</p>
                   </div>
-                  <span className="text-xs text-[#899391]">{r.items.length}</span>
+                  {r.status === "pending" ? (
+                    <Loader2 className="size-4 animate-spin text-[#4FD8EB]" />
+                  ) : (
+                    <span className="text-xs text-[#899391]">{r.items.length}</span>
+                  )}
                 </div>
-                {r.error ? (
+                {r.status === "pending" ? null : r.error ? (
                   <p className="text-xs text-[#F28B82]">{r.error}</p>
                 ) : r.items.length === 0 ? (
                   <p className="text-xs text-[#899391]">{t("noResults")}</p>
@@ -615,7 +658,7 @@ function SourceBrowseView({
 // Main Browse Page (Sources | Extensions | Migrate)
 // ============================================================================
 export default function BrowsePage() {
-  const { browseView, setBrowseView, loadSources } = useAppStore();
+  const { browseView, setBrowseView, loadSources, resetGlobalSearch } = useAppStore();
 
   useEffect(() => {
     void loadSources();
@@ -631,7 +674,10 @@ export default function BrowsePage() {
     return (
       <GlobalSearchView
         initialQuery={browseView.initialQuery}
-        onBack={() => setBrowseView({ kind: "tabs" })}
+        onBack={() => {
+          resetGlobalSearch();
+          setBrowseView({ kind: "tabs" });
+        }}
       />
     );
   }
@@ -664,6 +710,8 @@ function BrowseTabsView() {
     loadExtensions,
     installExtension,
     uninstallExtension,
+    updateExtension,
+    extensionOps,
     togglePinSource,
     toggleLanguageEnabled,
     showToast,
@@ -991,9 +1039,22 @@ function BrowseTabsView() {
                             )}
                           </div>
                         </div>
+                        {extensionOps[ext.pkgName] ? (
+                          <Loader2 className="m-2 size-4 animate-spin text-[#4FD8EB]" />
+                        ) : (
+                          ext.hasUpdate && (
+                            <button
+                              onClick={() => void updateExtension(ext.pkgName)}
+                              className="rounded-full px-3 py-1.5 text-xs font-semibold text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+                            >
+                              {t("update")}
+                            </button>
+                          )
+                        )}
                         <button
                           onClick={() => setSelectedExt(ext)}
-                          className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
+                          disabled={!!extensionOps[ext.pkgName]}
+                          className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3] disabled:opacity-40"
                           title={t("settings")}
                         >
                           <Settings className="size-4" />
@@ -1038,10 +1099,15 @@ function BrowseTabsView() {
                             }
                             void installExtension(ext.pkgName, ext.apkUrl);
                           }}
+                          disabled={!!extensionOps[ext.pkgName]}
                           title={t("install")}
-                          className="rounded-full p-2 text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+                          className="rounded-full p-2 text-[#4FD8EB] hover:bg-[#4FD8EB]/15 disabled:cursor-wait"
                         >
-                          <Download className="size-4" />
+                          {extensionOps[ext.pkgName] ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Download className="size-4" />
+                          )}
                         </button>
                       </div>
                     ))}
@@ -1171,7 +1237,8 @@ function BrowseTabsView() {
                   setSelectedExt(null);
                   void uninstallExtension(pkg);
                 }}
-                className="rounded-full bg-[#F28B82] px-4 py-2 text-sm font-semibold text-[#111414]"
+                disabled={!!extensionOps[selectedExt.pkgName]}
+                className="rounded-full bg-[#F28B82] px-4 py-2 text-sm font-semibold text-[#111414] disabled:opacity-50"
               >
                 {t("uninstall")}
               </button>

@@ -53,6 +53,12 @@ fn clean_graphql_error(raw: &str) -> String {
     short
 }
 
+/// Windows refuses to overwrite/delete a `.jar` another handle still has open.
+fn is_file_lock_error(msg: &str) -> bool {
+    let m = msg.to_lowercase();
+    m.contains("being used by another process") || (m.contains("filesystemexception") && m.contains(".jar"))
+}
+
 async fn ensure_ok(resp: reqwest::Response) -> AppResult<reqwest::Response> {
     if resp.status().is_success() {
         return Ok(resp);
@@ -177,16 +183,75 @@ impl SuwayomiBridge {
             .unwrap_or_default())
     }
 
-    /// Installs an extension. With an `.apk` URL (from a Mihon store) the file is downloaded
-    /// here, verified as a valid APK/ZIP, and uploaded to Suwayomi; otherwise Suwayomi installs
-    /// from its own repository via GraphQL `updateExtension`.
+    /// Installs an extension.
+    ///
+    /// Prefers Suwayomi's native GraphQL `updateExtension(install: true)` whenever Suwayomi already
+    /// knows the package (i.e. it came from a synced repo/store), so the server downloads and
+    /// converts the APK to its own `.jar` itself. The multipart `installExternalExtension` upload is
+    /// only used for standalone `.apk` URLs Suwayomi does not know, or as a fallback when the native
+    /// install fails. Callers must serialize calls (see `AppState::ext_lock`): overlapping installs
+    /// make Windows reject the `.jar` write with "file is being used by another process".
     pub async fn install_extension(&self, pkg_name: &str, apk_url: Option<&str>) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
-        let Some(apk) = apk_url.filter(|u| u.starts_with("http")) else {
+        let apk = apk_url.filter(|u| u.starts_with("http"));
+
+        let native_err = if apk.is_none() || self.knows_extension(pkg).await {
             let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { install: true } }) { extension { pkgName isInstalled } } }";
-            self.graphql(q, json!({ "id": pkg }), LONG).await?;
-            return Ok(());
+            match self.graphql_retry_locked(q, json!({ "id": pkg })).await {
+                Ok(_) => return Ok(()),
+                Err(e) => Some(e),
+            }
+        } else {
+            None
         };
+
+        let Some(apk) = apk else {
+            return Err(native_err.unwrap_or_else(|| AppError::Source(format!("cannot install {pkg}"))));
+        };
+        match self.install_external_apk(pkg, apk).await {
+            Ok(()) => Ok(()),
+            Err(upload_err) => match native_err {
+                Some(native) => Err(AppError::Source(format!("{native}; APK upload also failed: {upload_err}"))),
+                None => Err(upload_err),
+            },
+        }
+    }
+
+    /// Updates an installed extension through Suwayomi's own repository data.
+    pub async fn update_extension(&self, pkg_name: &str) -> AppResult<()> {
+        let pkg = safe_segment(pkg_name)?;
+        let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { update: true } }) { extension { pkgName isInstalled hasUpdate } } }";
+        self.graphql_retry_locked(q, json!({ "id": pkg })).await?;
+        Ok(())
+    }
+
+    /// Whether Suwayomi has this package in its (repo-synced) extension list.
+    async fn knows_extension(&self, pkg: &str) -> bool {
+        let q = "query($pkg: String!) { extension(pkgName: $pkg) { pkgName } }";
+        match self.graphql(q, json!({ "pkg": pkg }), SHORT).await {
+            Ok(d) => d["extension"]["pkgName"].as_str() == Some(pkg),
+            Err(_) => false,
+        }
+    }
+
+    /// Runs an extension mutation, retrying a couple of times when Windows still holds a lock on
+    /// the extension's `.jar` (e.g. right after an uninstall, before the class loader releases it).
+    async fn graphql_retry_locked(&self, query: &str, variables: Value) -> AppResult<Value> {
+        let mut attempt = 0;
+        loop {
+            match self.graphql(query, variables.clone(), LONG).await {
+                Err(AppError::Source(ref msg)) if attempt < 2 && is_file_lock_error(msg) => {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(1500 * attempt)).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// Downloads a standalone `.apk`, verifies it is a real APK/ZIP, and uploads it to Suwayomi
+    /// with GraphQL multipart `installExternalExtension`.
+    async fn install_external_apk(&self, pkg: &str, apk: &str) -> AppResult<()> {
         let dl = self
             .http
             .get(apk)
@@ -257,7 +322,7 @@ impl SuwayomiBridge {
     pub async fn uninstall_extension(&self, pkg_name: &str) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
         let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { uninstall: true } }) { extension { pkgName isInstalled } } }";
-        self.graphql(q, json!({ "id": pkg }), LONG).await?;
+        self.graphql_retry_locked(q, json!({ "id": pkg })).await?;
         Ok(())
     }
 

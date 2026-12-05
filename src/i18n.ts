@@ -112,6 +112,7 @@ const en = {
   suwayomiDisconnected: "Suwayomi-Server disconnected",
   uninstall: "Uninstall",
   install: "Install",
+  update: "Update",
 
   // More & Sub-screens
   downloadedOnly: "Downloaded only",
@@ -279,6 +280,7 @@ const ar: Record<TKey, string> = {
   suwayomiDisconnected: "Suwayomi-Server غير متصل",
   uninstall: "إلغاء التثبيت",
   install: "تثبيت",
+  update: "تحديث",
 
   // More & Sub-screens
   downloadedOnly: "المُنزل فقط",

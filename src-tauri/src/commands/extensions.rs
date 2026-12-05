@@ -5,8 +5,37 @@ use crate::models::*;
 use crate::sources::suwayomi::{self, SuwayomiBridge};
 use crate::AppState;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use tauri::State;
 use tokio::task::JoinSet;
+
+/// Per-source search budget: slow or Cloudflare-blocked sources fail fast instead of hanging
+/// the whole Global Search.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Runs one source search under `SEARCH_TIMEOUT`.
+async fn search_with_timeout(
+    source: std::sync::Arc<dyn crate::sources::MangaSource>,
+    query: &str,
+) -> AppResult<Vec<RemoteMangaItem>> {
+    match tokio::time::timeout(SEARCH_TIMEOUT, source.browse("search", Some(query), 1)).await {
+        Ok(res) => res,
+        Err(_) => Err(crate::error::AppError::Source(format!(
+            "Timed out after {}s",
+            SEARCH_TIMEOUT.as_secs()
+        ))),
+    }
+}
+
+/// Re-sends the saved store URLs to Suwayomi. Holds the extension lock so a repo sync never
+/// overlaps an install/uninstall/update.
+async fn sync_repos(state: &AppState) {
+    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
+        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
+        let _guard = state.ext_lock.lock().await;
+        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
+    }
+}
 
 #[tauri::command]
 pub async fn get_extension_repos(state: State<'_, AppState>) -> AppResult<Vec<ExtensionRepo>> {
@@ -17,20 +46,14 @@ pub async fn get_extension_repos(state: State<'_, AppState>) -> AppResult<Vec<Ex
 pub async fn add_extension_repo(state: State<'_, AppState>, index_url: String) -> AppResult<ExtensionRepo> {
     let repo = ext_repo::fetch_and_validate_repo(&state.http, &index_url).await?;
     let inserted = state.db.with(|c| queries::insert_extension_repo(c, &repo))?;
-    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
-        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
-        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
-    }
+    sync_repos(&state).await;
     Ok(inserted)
 }
 
 #[tauri::command]
 pub async fn delete_extension_repo(state: State<'_, AppState>, repo_id: i64) -> AppResult<()> {
     state.db.with(|c| queries::delete_extension_repo(c, repo_id))?;
-    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
-        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
-        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
-    }
+    sync_repos(&state).await;
     Ok(())
 }
 
@@ -121,6 +144,9 @@ pub async fn install_extension(
     pkg_name: String,
     apk_url: Option<String>,
 ) -> AppResult<()> {
+    // Serialize every extension file operation: Suwayomi writing two `.jar`s at once (or one
+    // while another request deletes it) fails on Windows with a sharing violation.
+    let _guard = state.ext_lock.lock().await;
     state
         .sources
         .suwayomi_bridge()
@@ -130,7 +156,14 @@ pub async fn install_extension(
 
 #[tauri::command]
 pub async fn uninstall_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
+    let _guard = state.ext_lock.lock().await;
     state.sources.suwayomi_bridge().uninstall_extension(&pkg_name).await
+}
+
+#[tauri::command]
+pub async fn update_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
+    let _guard = state.ext_lock.lock().await;
+    state.sources.suwayomi_bridge().update_extension(&pkg_name).await
 }
 
 #[tauri::command]
@@ -210,7 +243,7 @@ pub async fn global_search(
         let info = meta.get(&sid).cloned();
         let query_clone = q.clone();
         set.spawn(async move {
-            let res = source.browse("search", Some(&query_clone), 1).await;
+            let res = search_with_timeout(source, &query_clone).await;
             (idx, sid, info, res)
         });
     }
@@ -255,6 +288,45 @@ pub async fn global_search(
 
     collected.sort_by_key(|(idx, _)| *idx);
     Ok(collected.into_iter().map(|(_, r)| r).collect())
+}
+
+/// Searches a single source (with the per-source timeout). The frontend fires one call per
+/// enabled source concurrently so each row renders as soon as its own source answers.
+#[tauri::command]
+pub async fn search_source(
+    state: State<'_, AppState>,
+    source_id: String,
+    query: String,
+) -> AppResult<GlobalSearchResult> {
+    let q = query.trim().to_string();
+    let source = state.sources.get(&source_id)?;
+    let res = if q.is_empty() {
+        Ok(Vec::new())
+    } else {
+        search_with_timeout(source, &q).await
+    };
+    Ok(match res {
+        Ok(mut items) => {
+            let favs = state.db.with(|c| queries::favorite_urls(c, &source_id))?;
+            for item in &mut items {
+                item.in_library = favs.contains(&item.url);
+            }
+            GlobalSearchResult {
+                source_id,
+                source_name: String::new(),
+                lang: String::new(),
+                items,
+                error: None,
+            }
+        }
+        Err(e) => GlobalSearchResult {
+            source_id,
+            source_name: String::new(),
+            lang: String::new(),
+            items: Vec::new(),
+            error: Some(e.to_string()),
+        },
+    })
 }
 
 #[tauri::command]

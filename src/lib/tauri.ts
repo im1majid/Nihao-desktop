@@ -80,6 +80,7 @@ export const api = {
   fetchExtensions: () => call<ExtensionsPayload>("fetch_extensions"),
   installExtension: (pkgName: string, apkUrl?: string) => call<void>("install_extension", { pkgName, apkUrl }),
   uninstallExtension: (pkgName: string) => call<void>("uninstall_extension", { pkgName }),
+  updateExtension: (pkgName: string) => call<void>("update_extension", { pkgName }),
   getSuwayomiUrl: () => call<string>("get_suwayomi_url"),
   setSuwayomiUrl: (url: string) => call<string>("set_suwayomi_url", { url }),
   checkSuwayomiStatus: (url?: string) => call<SuwayomiStatus>("check_suwayomi_status", { url }),
@@ -87,6 +88,9 @@ export const api = {
     call<RemoteMangaItem[]>("browse_source", { sourceId, mode, query, page }),
   globalSearch: (query: string, sourceIds: string[]) =>
     call<GlobalSearchResult[]>("global_search", { query, sourceIds }),
+  /** One source, with a backend per-source timeout; used for progressive Global Search. */
+  searchSource: (sourceId: string, query: string) =>
+    call<GlobalSearchResult>("search_source", { sourceId, query }),
   openRemoteManga: (sourceId: string, mangaUrl: string) =>
     call<MangaDetail>("open_remote_manga", { sourceId, mangaUrl }),
   getEngineStatus: () => call<EngineStatus>("get_engine_status"),
