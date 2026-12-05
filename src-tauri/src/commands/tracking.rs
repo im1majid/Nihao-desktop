@@ -5,7 +5,7 @@ use crate::models::*;
 use crate::sources::suwayomi_track::suwayomi_manga_id;
 use crate::sources::SUWAYOMI_PREFIX;
 use crate::AppState;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Duration;
 use tauri::State;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -151,16 +151,33 @@ pub async fn bind_track(
     let sid = suwayomi_id_of(&state, manga_id)?
         .ok_or_else(|| AppError::InvalidInput("tracking needs an entry from a Suwayomi source".into()))?;
     let bridge = state.sources.suwayomi_bridge();
-    let record = bridge.bind_track(sid, tracker_id, &remote_id, private.unwrap_or(false)).await?;
-    // Like Mihon, a new binding starts from the progress already read here.
-    let _ = push_read_state(&state, manga_id).await;
-    let _ = bridge.track_progress(sid).await;
+    let mut record = bridge.bind_track(sid, tracker_id, &remote_id, private.unwrap_or(false)).await?;
+
+    // Mihon's SyncChapterProgressWithTrack: chapters the tracker has already counted become read
+    // here, and if this entry was read further (counting only continuous reading), the tracker
+    // gets that number.
+    pull_progress(&state, manga_id, record.last_chapter_read).await?;
+    let chapters = state.db.with(|c| queries::get_chapters_by_manga(c, manga_id))?;
+    let local = continuous_read(&chapters);
+    if local > record.last_chapter_read {
+        match bridge.update_track(record.id, &json!({ "lastChapterRead": local })).await {
+            Ok(()) => record.last_chapter_read = local,
+            Err(e) => eprintln!("[tracking] could not send chapter {local} to tracker {tracker_id}: {e}"),
+        }
+    }
     Ok(record)
 }
 
+/// Updates a track record. When the chapter number changes, local chapters up to it become read,
+/// as in Mihon. Returns how many local chapters that marked as read.
 #[tauri::command]
-pub async fn update_track(state: State<'_, AppState>, record_id: i64, patch: Value) -> AppResult<()> {
-    state.sources.suwayomi_bridge().update_track(record_id, &patch).await
+pub async fn update_track(state: State<'_, AppState>, manga_id: i64, record_id: i64, patch: Value) -> AppResult<usize> {
+    let bridge = state.sources.suwayomi_bridge();
+    bridge.update_track(record_id, &patch).await?;
+    let Some(last) = patch.get("lastChapterRead").and_then(Value::as_f64).filter(|n| *n > 0.0) else {
+        return Ok(0);
+    };
+    Ok(pull_progress(&state, manga_id, last).await?)
 }
 
 #[tauri::command]
@@ -172,7 +189,9 @@ pub async fn unbind_track(state: State<'_, AppState>, record_id: i64, delete_rem
         .await
 }
 
-/// Sends this entry's read progress to all its bound trackers. Returns how many trackers it reached.
+/// Sends this entry's progress to its bound trackers, as Mihon's TrackChapter does after reading
+/// or marking chapters read: every logged-in tracker behind the highest read chapter number gets
+/// it. Returns how many trackers were updated.
 #[tauri::command]
 pub async fn sync_tracking(state: State<'_, AppState>, manga_id: i64) -> AppResult<usize> {
     let Some(sid) = suwayomi_id_of(&state, manga_id)? else { return Ok(0) };
@@ -181,16 +200,67 @@ pub async fn sync_tracking(state: State<'_, AppState>, manga_id: i64) -> AppResu
     if records.is_empty() {
         return Ok(0);
     }
-    push_read_state(&state, manga_id).await?;
-    bridge.track_progress(sid).await?;
-    Ok(records.len())
+    let chapters = state.db.with(|c| queries::get_chapters_by_manga(c, manga_id))?;
+    let highest = highest_read(&chapters);
+    if highest <= 0.0 {
+        return Ok(0);
+    }
+    let logged_in: Vec<i64> = bridge
+        .trackers()
+        .await?
+        .into_iter()
+        .filter(|t| t.is_logged_in)
+        .map(|t| t.id)
+        .collect();
+    let mut updated = 0;
+    for record in records
+        .iter()
+        .filter(|r| logged_in.contains(&r.tracker_id) && highest > r.last_chapter_read)
+    {
+        match bridge.update_track(record.id, &json!({ "lastChapterRead": highest })).await {
+            Ok(()) => updated += 1,
+            Err(e) => eprintln!("[tracking] could not send chapter {highest} to tracker {}: {e}", record.tracker_id),
+        }
+    }
+    Ok(updated)
 }
 
-/// Suwayomi computes tracker progress from its own read flags, which only we update.
-async fn push_read_state(state: &AppState, manga_id: i64) -> AppResult<()> {
-    let chapters = state.db.with(|c| queries::get_chapters_by_manga(c, manga_id))?;
-    let read: Vec<i64> = chapters.iter().filter(|c| c.read).filter_map(|c| c.url.parse().ok()).collect();
-    state.sources.suwayomi_bridge().set_chapters_read(&read, true).await
+/// Highest numbered chapter read here. Unnumbered chapters (number <= 0) never count.
+fn highest_read(chapters: &[Chapter]) -> f64 {
+    chapters
+        .iter()
+        .filter(|c| c.read && c.chapter_number > 0.0)
+        .map(|c| c.chapter_number)
+        .fold(0.0, f64::max)
+}
+
+/// Mihon's "continuous reading": the last chapter of the unbroken read run from the first chapter.
+fn continuous_read(chapters: &[Chapter]) -> f64 {
+    let mut numbered: Vec<&Chapter> = chapters.iter().filter(|c| c.chapter_number > 0.0).collect();
+    numbered.sort_by(|a, b| a.chapter_number.total_cmp(&b.chapter_number));
+    numbered
+        .iter()
+        .take_while(|c| c.read)
+        .last()
+        .map(|c| c.chapter_number)
+        .unwrap_or(0.0)
+}
+
+/// Marks local chapters numbered up to `last` as read, here and in Suwayomi. Returns how many.
+async fn pull_progress(state: &AppState, manga_id: i64, last: f64) -> AppResult<usize> {
+    if !(last > 0.0) {
+        return Ok(0);
+    }
+    let ids = state.db.with(|c| queries::mark_read_up_to(c, manga_id, last))?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    for (_, chapter_sids) in suwayomi_chapters(state, &ids)? {
+        if let Err(e) = state.sources.suwayomi_bridge().set_chapters_read(&chapter_sids, true).await {
+            eprintln!("[tracking] could not mark chapters read in Suwayomi: {e}");
+        }
+    }
+    Ok(ids.len())
 }
 
 async fn wait_for_callback(listener: TcpListener, port: u16) -> AppResult<String> {

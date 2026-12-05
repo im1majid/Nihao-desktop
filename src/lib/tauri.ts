@@ -114,7 +114,9 @@ export const api = {
     call<TrackSearchResult[]>("search_tracker", { trackerId, query }),
   bindTrack: (mangaId: number, trackerId: number, remoteId: string, isPrivate = false) =>
     call<TrackRecord>("bind_track", { mangaId, trackerId, remoteId, private: isPrivate }),
-  updateTrack: (recordId: number, patch: TrackPatch) => call<void>("update_track", { recordId, patch }),
+  /** Returns how many local chapters became read from the tracker's chapter number. */
+  updateTrack: (mangaId: number, recordId: number, patch: TrackPatch) =>
+    call<number>("update_track", { mangaId, recordId, patch }),
   unbindTrack: (recordId: number, deleteRemote = false) => call<void>("unbind_track", { recordId, deleteRemote }),
   syncTracking: (mangaId: number) => call<number>("sync_tracking", { mangaId }),
 

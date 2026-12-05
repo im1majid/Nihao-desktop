@@ -169,7 +169,9 @@ export function TrackingSheet({ mangaId, mangaTitle, onClose }: { mangaId: numbe
   const { m } = useM();
   const t = useT();
   const statusLabel = useStatusLabel();
-  const { language, dateFormat, setTab, setMoreSection, setSettingsSection, closeManga, showToast } = useAppStore();
+  const { language, dateFormat, setTab, setMoreSection, setSettingsSection, closeManga, showToast, refreshDetail, loadLibrary } =
+    useAppStore();
+  const trackingRev = useAppStore((s) => s.trackingRev);
   const [data, setData] = useState<MangaTracking | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -184,14 +186,16 @@ export function TrackingSheet({ mangaId, mangaTitle, onClose }: { mangaId: numbe
     }
   }, [mangaId]);
 
+  // Reload after progress is sent to the trackers in the background.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, trackingRev]);
 
   const patch = async (record: TrackRecord, p: TrackPatch) => {
     try {
-      await api.updateTrack(record.id, p);
+      const marked = await api.updateTrack(mangaId, record.id, p);
       await load();
+      if (marked > 0) await Promise.all([refreshDetail(), loadLibrary()]);
     } catch (e) {
       setError(errMsg(e));
     }
@@ -379,6 +383,8 @@ export function TrackingSheet({ mangaId, mangaTitle, onClose }: { mangaId: numbe
               if (editing.record && editing.record.remoteId !== result.remoteId) await api.unbindTrack(editing.record.id, false);
               await api.bindTrack(mangaId, result.trackerId, result.remoteId, isPrivate);
               await load();
+              // Binding may mark chapters the tracker already counted as read.
+              await Promise.all([refreshDetail(), loadLibrary()]);
               setEditing(null);
             } catch (e) {
               setError(errMsg(e));

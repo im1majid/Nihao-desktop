@@ -214,6 +214,8 @@ interface AppStore extends Prefs {
   refreshManga: () => Promise<void>;
   /** Called when the reader reaches a chapter's last page. */
   onChapterFinished: (mangaId: number) => void;
+  /** Bumped whenever progress is sent to trackers, so open tracking views reload. */
+  trackingRev: number;
 
   // persisted settings
   language: Language;
@@ -399,13 +401,17 @@ export const useAppStore = create<AppStore>()(
         api
           .syncTracking(mangaId)
           .then((n) => {
-            if (n > 0) get().showToast(t(get().language, "trackingSynced"));
+            if (n > 0) {
+              set((s) => ({ trackingRev: s.trackingRev + 1 }));
+              get().showToast(t(get().language, "trackingSynced"));
+            }
           })
           .catch(() => {});
 
       return {
         ...DEFAULT_PREFS,
         confirmRequest: null,
+        trackingRev: 0,
         settingsSection: "main",
         setSettingsSection: (settingsSection) => set({ settingsSection }),
         setPref: (key, value) => set({ [key]: value } as Partial<AppStore>),

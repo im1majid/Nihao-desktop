@@ -102,8 +102,12 @@ export default function MangaDetailPage() {
 
   useEffect(() => {
     setSelected(new Set());
+  }, [mangaId]);
+
+  const trackingRev = useAppStore((s) => s.trackingRev);
+  useEffect(() => {
     loadTrackCount();
-  }, [mangaId, loadTrackCount]);
+  }, [loadTrackCount, trackingRev]);
 
   const settings: ChapterSettings = detail ? chapterSettingsFor(detail.manga.id) : DEFAULT_CHAPTER_SETTINGS;
   const chapters = detail?.chapters ?? [];

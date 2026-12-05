@@ -497,6 +497,27 @@ pub fn set_chapters_read(conn: &mut Connection, ids: &[i64], read: bool) -> AppR
     Ok(())
 }
 
+/// Marks unread chapters numbered in `(0, up_to]` as read without adding history, as Mihon does
+/// when a tracker reports further progress. Returns the ids it changed.
+pub fn mark_read_up_to(conn: &mut Connection, manga_id: i64, up_to: f64) -> AppResult<Vec<i64>> {
+    if !(up_to > 0.0) {
+        return Ok(Vec::new());
+    }
+    let tx = conn.transaction()?;
+    let ids: Vec<i64> = {
+        let mut stmt = tx.prepare(
+            "SELECT id FROM chapters WHERE manga_id = ?1 AND read = 0 AND chapter_number > 0 AND chapter_number <= ?2",
+        )?;
+        let rows = stmt.query_map(params![manga_id, up_to], |r| r.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for id in &ids {
+        tx.execute("UPDATE chapters SET read = 1 WHERE id = ?1", params![id])?;
+    }
+    tx.commit()?;
+    Ok(ids)
+}
+
 pub fn set_chapters_bookmark(conn: &mut Connection, ids: &[i64], bookmark: bool) -> AppResult<()> {
     let tx = conn.transaction()?;
     for id in ids {
