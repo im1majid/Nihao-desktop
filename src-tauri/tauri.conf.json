@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mihon Desktop",
+  "version": "1.0.0",
+  "identifier": "app.mihon.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mihon Desktop",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 600,
+        "backgroundColor": "#111414"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob: manga: http://manga.localhost https://manga.localhost http://127.0.0.1:4567 https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "publisher": "im1majid",
+    "copyright": "Copyright © 2026 im1majid. Unofficial port of Mihon (Apache-2.0); Mihon © Mihon Open Source Project.",
+    "homepage": "https://github.com/im1majid/mihon-desktop",
+    "license": "Apache-2.0",
+    "category": "Entertainment",
+    "shortDescription": "Unofficial Windows desktop port of the Mihon manga reader",
+    "longDescription": "Mihon Desktop is an unofficial Windows desktop manga reader inspired by and based on Mihon (https://github.com/mihonapp/mihon), powered by Suwayomi-Server for extensions. It is not affiliated with the Mihon project.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "compression": "lzma",
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English",
+          "Arabic"
+        ]
+      }
+    }
+  }
+}
