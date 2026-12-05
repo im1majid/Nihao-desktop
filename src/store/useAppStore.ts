@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { t, type TKey } from "../i18n";
+import { mpt, mt, t, type MKey, type MPKey, type TKey } from "../i18n";
+import type { ThemeMode } from "../theme/applyTheme";
 import { api, pickLocalFolder } from "../lib/tauri";
 import type {
   BrowseTab,
@@ -44,6 +45,19 @@ export type BrowseView =
   | { kind: "sourcesFilter" }
   | { kind: "source"; source: SourceInfo; mode: "popular" | "latest" };
 
+export type SettingsSection =
+  | "main"
+  | "appearance"
+  | "library"
+  | "reader"
+  | "downloads"
+  | "tracking"
+  | "browse"
+  | "data"
+  | "security"
+  | "advanced"
+  | "about";
+
 export type GlobalSearchChip = "pinned" | "all" | "hasResults";
 
 /** One source row in Global Search; `pending` rows render a spinner until that source answers. */
@@ -72,6 +86,99 @@ export interface GlobalSearchState {
 
 export type ExtensionOp = "install" | "uninstall" | "update";
 
+/** Mihon's tri-state filter: off, include only, exclude. */
+export type TriState = 0 | 1 | 2;
+export type ChapterSort = "source" | "number" | "upload";
+
+/** Per-entry chapter list settings (Mihon's Filter / Sort / Display sheet). */
+export interface ChapterSettings {
+  downloaded: TriState;
+  unread: TriState;
+  bookmarked: TriState;
+  sort: ChapterSort;
+  sortDesc: boolean;
+  display: "title" | "number";
+  excludedScanlators: string[];
+}
+
+export const DEFAULT_CHAPTER_SETTINGS: ChapterSettings = {
+  downloaded: 0,
+  unread: 0,
+  bookmarked: 0,
+  sort: "source",
+  sortDesc: true,
+  display: "title",
+  excludedScanlators: [],
+};
+
+export type AutoTrackState = "always" | "ask" | "never";
+export type SecureScreenMode = "always" | "incognito" | "never";
+export type ReaderBackground = "white" | "black" | "gray" | "automatic";
+export type ContentWarning = "safe" | "mixed" | "nsfw";
+
+/** Settings screen values (all persisted). Keys mirror Mihon's preferences. */
+export interface Prefs {
+  themeId: string;
+  themeMode: ThemeMode;
+  pureBlack: boolean;
+  dateFormat: string;
+  relativeTime: boolean;
+  /** -1 always ask, 0 Default, otherwise a category id. */
+  defaultCategory: number;
+  /** Hours between automatic library updates; 0 = off. */
+  libraryUpdateInterval: number;
+  libraryUpdateSkip: string[];
+  hideMissingChapters: boolean;
+  readerBackground: ReaderBackground;
+  showPageNumber: boolean;
+  readerFullscreen: boolean;
+  skipRead: boolean;
+  webtoonSidePadding: number;
+  removeAfterMarkedRead: boolean;
+  trackAfterReading: boolean;
+  trackOnMarkRead: AutoTrackState;
+  hideInLibraryItems: boolean;
+  allowedContentWarnings: ContentWarning[];
+  autoClearChapterCache: boolean;
+  secureScreen: SecureScreenMode;
+  chapterDefaults: ChapterSettings;
+  chapterSettings: Record<string, ChapterSettings>;
+}
+
+export const DEFAULT_PREFS: Prefs = {
+  themeId: "DarkTeal",
+  themeMode: "dark",
+  pureBlack: false,
+  dateFormat: "",
+  relativeTime: true,
+  defaultCategory: -1,
+  libraryUpdateInterval: 0,
+  libraryUpdateSkip: ["has_unread", "not_started", "completed"],
+  hideMissingChapters: false,
+  readerBackground: "black",
+  showPageNumber: true,
+  readerFullscreen: false,
+  skipRead: false,
+  webtoonSidePadding: 0,
+  removeAfterMarkedRead: false,
+  trackAfterReading: true,
+  trackOnMarkRead: "always",
+  hideInLibraryItems: false,
+  allowedContentWarnings: ["safe", "mixed", "nsfw"],
+  autoClearChapterCache: false,
+  secureScreen: "incognito",
+  chapterDefaults: DEFAULT_CHAPTER_SETTINGS,
+  chapterSettings: {},
+};
+
+const PREF_KEYS = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[];
+
+interface ConfirmRequest {
+  title?: string;
+  message: string;
+  resolve: (ok: boolean) => void;
+}
+
 const emptyGlobalSearch = (): GlobalSearchState => ({
   query: "",
   submittedQuery: "",
@@ -89,7 +196,25 @@ interface ReaderState {
   fit: FitMode;
 }
 
-interface AppStore {
+interface AppStore extends Prefs {
+  setPref: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;
+  chapterSettingsFor: (mangaId: number) => ChapterSettings;
+  setChapterSettings: (mangaId: number, patch: Partial<ChapterSettings>) => void;
+  confirmRequest: ConfirmRequest | null;
+  /** Open page of Settings (More → Settings). */
+  settingsSection: SettingsSection;
+  setSettingsSection: (s: SettingsSection) => void;
+  askConfirm: (message: string, title?: string) => Promise<boolean>;
+  resolveConfirm: (ok: boolean) => void;
+
+  // chapter actions (Manga Details)
+  setChaptersRead: (ids: number[], read: boolean) => Promise<void>;
+  setChaptersBookmark: (ids: number[], bookmark: boolean) => Promise<void>;
+  downloadChapters: (ids: number[]) => Promise<void>;
+  refreshManga: () => Promise<void>;
+  /** Called when the reader reaches a chapter's last page. */
+  onChapterFinished: (mangaId: number) => void;
+
   // persisted settings
   language: Language;
   defaultMode: ReaderMode;
@@ -270,7 +395,83 @@ export const useAppStore = create<AppStore>()(
       const toggleInList = (list: string[], item: string) =>
         list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 
+      const syncTracking = (mangaId: number) =>
+        api
+          .syncTracking(mangaId)
+          .then((n) => {
+            if (n > 0) get().showToast(t(get().language, "trackingSynced"));
+          })
+          .catch(() => {});
+
       return {
+        ...DEFAULT_PREFS,
+        confirmRequest: null,
+        settingsSection: "main",
+        setSettingsSection: (settingsSection) => set({ settingsSection }),
+        setPref: (key, value) => set({ [key]: value } as Partial<AppStore>),
+        chapterSettingsFor: (mangaId) => get().chapterSettings[String(mangaId)] ?? get().chapterDefaults,
+        setChapterSettings: (mangaId, patch) =>
+          set((s) => ({
+            chapterSettings: {
+              ...s.chapterSettings,
+              [String(mangaId)]: { ...(s.chapterSettings[String(mangaId)] ?? s.chapterDefaults), ...patch },
+            },
+          })),
+        askConfirm: (message, title) =>
+          new Promise<boolean>((resolve) => set({ confirmRequest: { message, title, resolve } })),
+        resolveConfirm: (ok) => {
+          get().confirmRequest?.resolve(ok);
+          set({ confirmRequest: null });
+        },
+
+        setChaptersRead: (ids, read) =>
+          guard(async () => {
+            if (ids.length === 0) return;
+            const { removeAfterMarkedRead, trackOnMarkRead, detail, language } = get();
+            await api.setChaptersRead(ids, read, read && removeAfterMarkedRead);
+            await Promise.all([get().refreshDetail(), get().loadLibrary(), get().loadUpdates()]);
+            if (!read || !detail || trackOnMarkRead === "never") return;
+            if (trackOnMarkRead === "ask") {
+              const ok = await get().askConfirm(mt(language, "pref_auto_update_manga_on_mark_read") + "?");
+              if (!ok) return;
+            }
+            void syncTracking(detail.manga.id);
+          }),
+        setChaptersBookmark: (ids, bookmark) =>
+          guard(async () => {
+            if (ids.length === 0) return;
+            await api.setChaptersBookmark(ids, bookmark);
+            await get().refreshDetail();
+          }),
+        downloadChapters: (ids) =>
+          guard(async () => {
+            if (ids.length === 0) return;
+            const n = await api.downloadChapters(ids);
+            get().showToast(`${t(get().language, "downloadQueued")} (${n})`);
+            const id = get().selectedMangaId;
+            if (id !== null) {
+              // Suwayomi downloads in the background; pick up finished ones shortly after.
+              setTimeout(() => {
+                if (get().selectedMangaId === id) void api.refreshDownloadState(id).then(() => get().refreshDetail());
+              }, 8000);
+            }
+          }),
+        refreshManga: () =>
+          guard(async () => {
+            const id = get().selectedMangaId;
+            if (id === null) return;
+            set({ refreshing: true });
+            try {
+              set({ detail: await api.refreshManga(id) });
+              await get().loadLibrary();
+            } finally {
+              set({ refreshing: false });
+            }
+          }),
+        onChapterFinished: (mangaId) => {
+          if (get().trackAfterReading && !get().incognitoMode) void syncTracking(mangaId);
+        },
+
         language: "en",
         defaultMode: "rtl",
         defaultFit: "height",
@@ -364,9 +565,12 @@ export const useAppStore = create<AppStore>()(
           guard(async () => {
             set({ refreshing: true });
             try {
-              const ts = await api.refreshLibrary();
-              set({ lastLibraryUpdate: ts });
+              const res = await api.refreshLibrary(get().libraryUpdateSkip);
+              set({ lastLibraryUpdate: res.timestamp });
               await Promise.all([get().loadLibrary(), get().loadUpdates()]);
+              if (get().autoDownloadNewChapters && res.newChapterIds.length > 0) {
+                await api.downloadChapters(res.newChapterIds).catch(() => 0);
+              }
             } finally {
               set({ refreshing: false });
             }
@@ -558,6 +762,11 @@ export const useAppStore = create<AppStore>()(
           guard(async () => {
             const detail = await api.getMangaDetail(id);
             set({ selectedMangaId: id, detail });
+            // Downloads happen in Suwayomi; refresh the flags without blocking the screen.
+            void api
+              .refreshDownloadState(id)
+              .then(() => (get().selectedMangaId === id ? get().refreshDetail() : undefined))
+              .catch(() => {});
           }),
         openRemoteManga: (sourceId, mangaUrl) =>
           guard(async () => {
@@ -581,15 +790,27 @@ export const useAppStore = create<AppStore>()(
             const pages = await api.getChapterPages(chapter.id);
             if (pages.length === 0) throw new Error("This chapter has no readable pages");
             const resume = chapter.read ? 0 : Math.min(chapter.lastPageRead, pages.length - 1);
-            const { defaultMode, defaultFit } = get();
+            const { defaultMode, defaultFit, downloadAheadCount, detail } = get();
             set({ reader: { chapter, pages, page: resume, mode: defaultMode, fit: defaultFit } });
+            // Mihon's "Download ahead": queue the next unread chapters of library entries.
+            if (downloadAheadCount > 0 && detail?.manga.favorite) {
+              const list = detail.chapters;
+              const ahead = list
+                .slice(list.findIndex((c) => c.id === chapter.id) + 1)
+                .filter((c) => !c.read && !c.downloaded)
+                .slice(0, downloadAheadCount)
+                .map((c) => c.id);
+              if (ahead.length) void api.downloadChapters(ahead).catch(() => {});
+            }
           }),
 
         openAdjacentChapter: async (delta) => {
           const { reader, detail } = get();
           if (!reader || !detail) return false;
           const list = detail.chapters;
-          const next = list[list.findIndex((c) => c.id === reader.chapter.id) + delta];
+          let i = list.findIndex((c) => c.id === reader.chapter.id) + delta;
+          while (get().skipRead && list[i]?.read) i += delta;
+          const next = list[i];
           if (!next) return false;
           await get().openChapter(next);
           return true;
@@ -608,6 +829,7 @@ export const useAppStore = create<AppStore>()(
     {
       name: "mihon-desktop-settings",
       partialize: (s) => ({
+        ...Object.fromEntries(PREF_KEYS.map((k) => [k, s[k]])),
         language: s.language,
         defaultMode: s.defaultMode,
         defaultFit: s.defaultFit,
@@ -634,6 +856,8 @@ export const useAppStore = create<AppStore>()(
           pinnedSourceIds: Array.isArray(p.pinnedSourceIds) ? p.pinnedSourceIds : current.pinnedSourceIds,
           disabledSourceIds: Array.isArray(p.disabledSourceIds) ? p.disabledSourceIds : current.disabledSourceIds,
           disabledLanguages: Array.isArray(p.disabledLanguages) ? p.disabledLanguages : current.disabledLanguages,
+          chapterDefaults: { ...DEFAULT_CHAPTER_SETTINGS, ...(p.chapterDefaults ?? {}) },
+          chapterSettings: p.chapterSettings && typeof p.chapterSettings === "object" ? p.chapterSettings : {},
         };
       },
     },
@@ -643,4 +867,13 @@ export const useAppStore = create<AppStore>()(
 export const useT = () => {
   const lang = useAppStore((s) => s.language);
   return (key: TKey) => t(lang, key);
+};
+
+/** Mihon's own strings (from _ref), in the app language. */
+export const useM = () => {
+  const lang = useAppStore((s) => s.language);
+  return {
+    m: (key: MKey, ...args: (string | number)[]) => mt(lang, key, ...args),
+    mp: (key: MPKey, count: number, ...args: (string | number)[]) => mpt(lang, key, count, ...args),
+  };
 };

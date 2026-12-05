@@ -1,6 +1,9 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { ConfirmHost } from "./components/ui";
+import { api } from "./lib/tauri";
+import { applyTheme } from "./theme/applyTheme";
 import Sidebar from "./components/Sidebar";
 import BrowsePage from "./pages/BrowsePage";
 import HistoryPage from "./pages/HistoryPage";
@@ -29,6 +32,14 @@ export default function App() {
     closeManga,
     setBrowseView,
     setMoreSection,
+    loadLastLibraryUpdate,
+    refreshLibrary,
+    themeId,
+    themeMode,
+    pureBlack,
+    secureScreen,
+    incognitoMode,
+    libraryUpdateInterval,
   } = useAppStore();
 
   // Keep <html dir/lang> in sync so Tailwind's logical/rtl: utilities follow the language.
@@ -40,7 +51,38 @@ export default function App() {
   useEffect(() => {
     void loadLibrary();
     void loadCategories();
-  }, [loadLibrary, loadCategories]);
+    void loadLastLibraryUpdate();
+    if (useAppStore.getState().autoClearChapterCache) void api.clearImageCache().catch(() => {});
+  }, [loadLibrary, loadCategories, loadLastLibraryUpdate]);
+
+  // Theme (Settings → Appearance), following the OS when set to System.
+  useEffect(() => {
+    applyTheme(themeId, themeMode, pureBlack);
+    if (themeMode !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme(themeId, themeMode, pureBlack);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themeId, themeMode, pureBlack]);
+
+  // Settings → Security and privacy → Secure screen.
+  useEffect(() => {
+    const on = secureScreen === "always" || (secureScreen === "incognito" && incognitoMode);
+    void api.setSecureScreen(on).catch(() => {});
+  }, [secureScreen, incognitoMode]);
+
+  // Settings → Library → Automatic updates, while the app is open.
+  useEffect(() => {
+    if (libraryUpdateInterval <= 0) return;
+    const check = () => {
+      const { lastLibraryUpdate, refreshing } = useAppStore.getState();
+      const due = !lastLibraryUpdate || Date.now() / 1000 - lastLibraryUpdate >= libraryUpdateInterval * 3600;
+      if (due && !refreshing) void refreshLibrary();
+    };
+    // First check after a minute, once the library and Suwayomi have had time to load.
+    const id = setInterval(check, 60_000);
+    return () => clearInterval(id);
+  }, [libraryUpdateInterval, refreshLibrary]);
 
   useEffect(() => {
     if (!toast) return;
@@ -57,6 +99,7 @@ export default function App() {
           <ReaderPage />
         </ErrorBoundary>
         <ErrorBanner error={error} onClose={clearError} />
+        <ConfirmHost />
       </div>
     );
   }
@@ -77,7 +120,7 @@ export default function App() {
     );
 
   return (
-    <div className="flex h-full bg-[#111414]">
+    <div className="flex h-full bg-m-bg">
       <Sidebar />
       <main className="relative min-w-0 flex-1">
         <ErrorBoundary
@@ -92,6 +135,7 @@ export default function App() {
         </ErrorBoundary>
         <ErrorBanner error={error} onClose={clearError} />
         <ToastBanner toast={toast} />
+        <ConfirmHost />
       </main>
     </div>
   );
@@ -100,9 +144,9 @@ export default function App() {
 function ErrorBanner({ error, onClose }: { error: string | null; onClose: () => void }) {
   if (!error) return null;
   return (
-    <div className="absolute bottom-4 start-1/2 z-50 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-xl border border-[#F28B82]/40 bg-[#202626] px-4 py-2.5 text-sm text-[#F28B82] shadow-xl rtl:translate-x-1/2">
+    <div className="absolute bottom-4 start-1/2 z-50 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-xl border border-m-error/40 bg-m-high px-4 py-2.5 text-sm text-m-error shadow-xl rtl:translate-x-1/2">
       <span className="select-text">{error}</span>
-      <button onClick={onClose} className="rounded-full p-0.5 hover:bg-white/10" aria-label="Dismiss">
+      <button onClick={onClose} className="rounded-full p-0.5 hover:bg-m-overlay/10" aria-label="Dismiss">
         <X className="size-4" />
       </button>
     </div>
@@ -112,7 +156,7 @@ function ErrorBanner({ error, onClose }: { error: string | null; onClose: () => 
 function ToastBanner({ toast }: { toast: string | null }) {
   if (!toast) return null;
   return (
-    <div className="pointer-events-none absolute bottom-4 start-1/2 z-50 -translate-x-1/2 rounded-full bg-[#18544E] px-5 py-2 text-sm font-medium text-[#4FD8EB] shadow-xl rtl:translate-x-1/2">
+    <div className="pointer-events-none absolute bottom-4 start-1/2 z-50 -translate-x-1/2 rounded-full bg-m-pill px-5 py-2 text-sm font-medium text-m-primary shadow-xl rtl:translate-x-1/2">
       {toast}
     </div>
   );

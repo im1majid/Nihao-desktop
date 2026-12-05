@@ -11,11 +11,11 @@ function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: num
   return (
     <button
       onClick={() => onOpen(manga.id)}
-      className="group relative flex flex-col overflow-hidden rounded-[12px] bg-[#1A1F1F] text-start transition hover:-translate-y-0.5 hover:ring-1 hover:ring-[#4FD8EB]/60"
+      className="group relative flex flex-col overflow-hidden rounded-[12px] bg-m-surface text-start transition hover:-translate-y-0.5 hover:ring-1 hover:ring-m-primary/60"
     >
-      <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#202626]">
+      <div className="relative aspect-[2/3] w-full overflow-hidden bg-m-high">
         {failed ? (
-          <div className="flex h-full items-center justify-center p-3 text-center text-sm text-[#899391]">
+          <div className="flex h-full items-center justify-center p-3 text-center text-sm text-m-muted">
             {manga.title}
           </div>
         ) : (
@@ -31,7 +31,7 @@ function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: num
         )}
         {showUnreadBadge && manga.unreadCount > 0 && (
           <span
-            className="absolute start-2 top-2 rounded-md bg-[#4FD8EB] px-1.5 py-0.5 text-xs font-bold text-[#00363D] shadow"
+            className="absolute start-2 top-2 rounded-md bg-m-primary px-1.5 py-0.5 text-xs font-bold text-m-on-primary shadow"
             title={`${manga.unreadCount} ${t("unread")}`}
           >
             {manga.unreadCount}

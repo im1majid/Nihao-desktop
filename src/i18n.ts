@@ -1,6 +1,23 @@
+import { MIHON_STRINGS, type MKey, type MPKey } from "./i18n.mihon.generated";
 import type { Language } from "./types/manga";
 
+export type { MKey, MPKey };
+
 const en = {
+  trackingSynced: "Tracker progress updated",
+  downloadQueued: "Added to download queue",
+  trackingUnsupported: "Tracking is available for entries from Suwayomi sources (installed extensions). Local and MangaDex entries can't be tracked.",
+  waitingForBrowser: "Finish logging in in your browser. This window updates when it's done.",
+  pasteCallbackHint: "If the browser couldn't return to the app, paste the address it ended on:",
+  pasteCallback: "Paste callback URL",
+  suwayomiOffline: "Suwayomi-Server is not reachable. Trackers are provided by it.",
+  copiedToClipboard: "Copied to clipboard",
+  noWebUrl: "This entry has no web page",
+  backupCreated: "Backup created",
+  backupRestored: "Backup restored",
+  databaseCleared: "Entries removed",
+  serverSection: "Suwayomi-Server",
+  themeDarkTeal: "Dark Teal",
   // Primary Navigation (Mihon official strings)
   library: "Library",
   updates: "Updates",
@@ -169,6 +186,20 @@ const en = {
 export type TKey = keyof typeof en;
 
 const ar: Record<TKey, string> = {
+  trackingSynced: "تم تحديث التقدم في المتتبعات",
+  downloadQueued: "أضيفت إلى قائمة التنزيل",
+  trackingUnsupported: "التتبع متاح للعناصر من مصادر Suwayomi (الامتدادات المثبتة). لا يمكن تتبع العناصر المحلية وعناصر MangaDex.",
+  waitingForBrowser: "أكمل تسجيل الدخول في المتصفح. ستتحدث هذه النافذة عند الانتهاء.",
+  pasteCallbackHint: "إذا لم يستطع المتصفح العودة إلى التطبيق، الصق العنوان الذي انتهى إليه:",
+  pasteCallback: "لصق رابط العودة",
+  suwayomiOffline: "تعذر الوصول إلى Suwayomi-Server، وهو الذي يوفر المتتبعات.",
+  copiedToClipboard: "تم النسخ",
+  noWebUrl: "لا توجد صفحة ويب لهذا العنصر",
+  backupCreated: "تم إنشاء النسخة الاحتياطية",
+  backupRestored: "تمت استعادة النسخة الاحتياطية",
+  databaseCleared: "تمت إزالة العناصر",
+  serverSection: "Suwayomi-Server",
+  themeDarkTeal: "الأزرق المخضر الداكن",
   // Primary Navigation (Mihon official Arabic strings)
   library: "المكتبة",
   updates: "التحديثات",
@@ -338,4 +369,32 @@ const dict: Record<Language, Record<TKey, string>> = { en, ar };
 
 export function t(lang: Language, key: TKey): string {
   return dict[lang][key];
+}
+
+type Arg = string | number;
+
+/** Fills Android-style placeholders: %s, %d, %1$s, %2$d, %.1f. */
+function formatAndroid(template: string, args: Arg[]): string {
+  let next = 0;
+  return template.replace(/%(?:(\d+)\$)?(\.\d+)?([sdf%])/g, (whole, pos: string | undefined, _p, kind: string) => {
+    if (kind === "%") return "%";
+    const v = args[pos ? Number(pos) - 1 : next++];
+    return v === undefined ? whole : String(v);
+  });
+}
+
+/** A Mihon string from _ref (see scripts/gen-mihon-i18n.py). */
+export function mt(lang: Language, key: MKey, ...args: Arg[]): string {
+  const s = (MIHON_STRINGS[lang].strings as Record<string, string>)[key] ?? (MIHON_STRINGS.en.strings as Record<string, string>)[key] ?? key;
+  return formatAndroid(s, args);
+}
+
+/** A Mihon plural; the count is also the first placeholder unless other args are given. */
+export function mpt(lang: Language, key: MPKey, count: number, ...args: Arg[]): string {
+  const forms = ((MIHON_STRINGS[lang].plurals as Record<string, Record<string, string>>)[key] ??
+    (MIHON_STRINGS.en.plurals as Record<string, Record<string, string>>)[key]) as Record<string, string> | undefined;
+  if (!forms) return String(count);
+  const category = new Intl.PluralRules(lang).select(count);
+  const template = forms[category] ?? forms.other ?? forms.one ?? "";
+  return formatAndroid(template, args.length ? args : [count]);
 }

@@ -8,7 +8,7 @@ mod sources;
 mod suwayomi_process;
 
 use cache::PageCache;
-use commands::{extensions as ext_cmds, library, reader};
+use commands::{extensions as ext_cmds, library, reader, system, tracking};
 use db::{queries, Db};
 use error::{AppError, AppResult};
 use sources::SourceRegistry;
@@ -205,11 +205,37 @@ pub fn run() {
             library::get_last_library_update,
             library::refresh_library,
             library::clear_image_cache,
+            library::refresh_manga,
+            library::get_manga_web_url,
+            library::set_manga_notes,
+            library::clear_database,
+            library::export_backup,
+            library::import_backup,
             reader::get_chapters,
             reader::get_chapter_pages,
             reader::update_progress,
             reader::toggle_chapter_bookmark,
             reader::mark_chapter_read,
+            reader::set_chapters_read,
+            reader::set_chapters_bookmark,
+            reader::download_chapters,
+            reader::delete_downloaded_chapters,
+            reader::refresh_download_state,
+            tracking::get_trackers,
+            tracking::tracker_login_oauth,
+            tracking::tracker_login_callback,
+            tracking::tracker_login_credentials,
+            tracking::tracker_logout,
+            tracking::get_manga_tracking,
+            tracking::search_tracker,
+            tracking::bind_track,
+            tracking::update_track,
+            tracking::unbind_track,
+            tracking::sync_tracking,
+            system::open_url,
+            system::write_text_file,
+            system::read_text_file,
+            system::set_secure_screen,
             ext_cmds::get_extension_repos,
             ext_cmds::add_extension_repo,
             ext_cmds::delete_extension_repo,

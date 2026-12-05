@@ -36,18 +36,18 @@ export default class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.error) {
       return (
-        <div className="flex h-full items-center justify-center bg-[#111414] p-6">
-          <div className="w-full max-w-md rounded-2xl border border-[#F28B82]/30 bg-[#1A1F1F] p-6 text-center shadow-2xl">
-            <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-[#F28B82]/15 text-[#F28B82]">
+        <div className="flex h-full items-center justify-center bg-m-bg p-6">
+          <div className="w-full max-w-md rounded-2xl border border-m-error/30 bg-m-surface p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-m-error/15 text-m-error">
               <AlertTriangle className="size-6" />
             </div>
-            <h2 className="text-base font-semibold text-[#E1E3E3]">Something went wrong</h2>
-            <p className="mt-2 break-words rounded-xl bg-[#111414] p-3 text-xs text-[#F28B82] select-text">
+            <h2 className="text-base font-semibold text-m-text">Something went wrong</h2>
+            <p className="mt-2 break-words rounded-xl bg-m-bg p-3 text-xs text-m-error select-text">
               {this.state.error.message || "Unexpected rendering error"}
             </p>
             <button
               onClick={this.handleReset}
-              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#4FD8EB] px-5 py-2.5 text-sm font-semibold text-[#00363D] transition hover:bg-[#52E0C4]"
+              className="mt-5 inline-flex items-center gap-2 rounded-full bg-m-primary px-5 py-2.5 text-sm font-semibold text-m-on-primary transition hover:bg-m-primary-alt"
             >
               <RotateCcw className="size-4" />
               Retry / Go Back

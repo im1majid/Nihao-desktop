@@ -11,7 +11,7 @@ pub fn now_secs() -> i64 {
 // ---------- row mapping ----------
 
 const MANGA_COLS: &str =
-    "m.id, m.source_id, m.url, m.title, m.author, m.artist, m.description, m.genre, m.status, m.cover, m.favorite_at, m.added_at";
+    "m.id, m.source_id, m.url, m.title, m.author, m.artist, m.description, m.genre, m.status, m.cover, m.favorite_at, m.added_at, m.notes";
 
 fn map_manga(r: &Row) -> rusqlite::Result<Manga> {
     let genre: Option<String> = r.get(7)?;
@@ -30,11 +30,12 @@ fn map_manga(r: &Row) -> rusqlite::Result<Manga> {
         favorite: favorite_at.is_some(),
         favorite_at,
         added_at: r.get(11)?,
+        notes: r.get(12)?,
     })
 }
 
 const CHAPTER_COLS: &str =
-    "id, manga_id, url, name, chapter_number, date_upload, sort_order, read, bookmark, last_page_read, page_count";
+    "id, manga_id, url, name, chapter_number, date_upload, sort_order, read, bookmark, last_page_read, page_count, scanlator, downloaded";
 
 fn map_chapter(r: &Row) -> rusqlite::Result<Chapter> {
     Ok(Chapter {
@@ -49,6 +50,8 @@ fn map_chapter(r: &Row) -> rusqlite::Result<Chapter> {
         bookmark: r.get(8)?,
         last_page_read: r.get(9)?,
         page_count: r.get(10)?,
+        scanlator: r.get(11)?,
+        downloaded: r.get(12)?,
     })
 }
 
@@ -95,11 +98,11 @@ pub fn query_mangas(conn: &Connection, f: &LibraryFilter) -> AppResult<Vec<Manga
 
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(args.iter().map(|a| a.as_ref())), |r| {
-        let cats: String = r.get(14)?;
+        let cats: String = r.get(15)?;
         Ok(MangaWithCounts {
             manga: map_manga(r)?,
-            chapter_count: r.get(12)?,
-            unread_count: r.get(13)?,
+            chapter_count: r.get(13)?,
+            unread_count: r.get(14)?,
             category_ids: cats.split(',').filter_map(|c| c.parse().ok()).collect(),
         })
     })?;
@@ -149,12 +152,13 @@ pub fn upsert_manga(conn: &mut Connection, source_id: &str, m: &ScannedManga, fa
     )?;
     for c in &m.chapters {
         tx.execute(
-            "INSERT INTO chapters(manga_id, url, name, chapter_number, date_upload, sort_order)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO chapters(manga_id, url, name, chapter_number, date_upload, sort_order, scanlator, downloaded)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(manga_id, url) DO UPDATE SET
                 name = excluded.name, chapter_number = excluded.chapter_number,
-                date_upload = excluded.date_upload, sort_order = excluded.sort_order",
-            params![id, c.url, c.name, c.chapter_number, c.date_upload, c.order],
+                date_upload = excluded.date_upload, sort_order = excluded.sort_order,
+                scanlator = excluded.scanlator, downloaded = excluded.downloaded",
+            params![id, c.url, c.name, c.chapter_number, c.date_upload, c.order, c.scanlator, c.downloaded],
         )?;
     }
     // Drop chapters that vanished from the source. An empty list (e.g. a failed or
@@ -217,13 +221,14 @@ pub fn set_page_count(conn: &Connection, chapter_id: i64, count: i64) -> AppResu
 }
 
 /// Save reading position; marks the chapter read on the last page and records history.
+/// Returns whether this call is what finished the chapter.
 pub fn update_chapter_progress(
     conn: &mut Connection,
     chapter_id: i64,
     page: i64,
     duration_secs: i64,
     record_history: bool,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     let chapter = get_chapter_by_id(conn, chapter_id)?;
     let finished = chapter.page_count > 0 && page >= chapter.page_count - 1;
     let tx = conn.transaction()?;
@@ -235,7 +240,7 @@ pub fn update_chapter_progress(
         upsert_history(&tx, chapter_id, duration_secs)?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(finished && !chapter.read)
 }
 
 fn upsert_history(conn: &Connection, chapter_id: i64, duration_secs: i64) -> AppResult<()> {
@@ -474,3 +479,62 @@ pub fn get_recent_updates(conn: &Connection, limit: i64) -> AppResult<Vec<Update
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+
+// ---------- batch chapter actions ----------
+
+pub fn set_chapters_read(conn: &mut Connection, ids: &[i64], read: bool) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    for id in ids {
+        tx.execute(
+            "UPDATE chapters SET read = ?1, last_page_read = CASE WHEN ?1 = 0 THEN 0 ELSE last_page_read END WHERE id = ?2",
+            params![read, id],
+        )?;
+        if read {
+            upsert_history(&tx, *id, 0)?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_chapters_bookmark(conn: &mut Connection, ids: &[i64], bookmark: bool) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    for id in ids {
+        tx.execute("UPDATE chapters SET bookmark = ?1 WHERE id = ?2", params![bookmark, id])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Updates the downloaded flags of a manga's chapters, keyed by chapter url.
+pub fn set_downloaded_flags(
+    conn: &mut Connection,
+    manga_id: i64,
+    flags: &std::collections::HashMap<String, bool>,
+) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    for (url, downloaded) in flags {
+        tx.execute(
+            "UPDATE chapters SET downloaded = ?1 WHERE manga_id = ?2 AND url = ?3",
+            params![downloaded, manga_id, url],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_manga_notes(conn: &Connection, manga_id: i64, notes: &str) -> AppResult<()> {
+    conn.execute("UPDATE mangas SET notes = ?1 WHERE id = ?2", params![notes, manga_id])?;
+    Ok(())
+}
+
+pub fn chapter_ids_by_url(conn: &Connection, manga_id: i64) -> AppResult<std::collections::HashMap<String, i64>> {
+    let mut stmt = conn.prepare("SELECT url, id FROM chapters WHERE manga_id = ?")?;
+    let rows = stmt.query_map([manga_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Deletes entries that aren't in the library, with their chapters and history.
+pub fn clear_non_library(conn: &Connection) -> AppResult<usize> {
+    Ok(conn.execute("DELETE FROM mangas WHERE favorite_at IS NULL", [])?)
+}

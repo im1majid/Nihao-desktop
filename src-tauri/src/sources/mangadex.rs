@@ -79,6 +79,8 @@ impl MangaDexSource {
                     chapter_number: number.unwrap_or(-1.0),
                     date_upload: a["publishAt"].as_str().and_then(parse_iso),
                     order: idx,
+                    scanlator: None,
+                    downloaded: false,
                 });
             }
             offset += data.len() as u32;

@@ -20,6 +20,7 @@ export interface Manga {
   favorite: boolean;
   favoriteAt: number | null;
   addedAt: number;
+  notes: string;
 }
 
 export interface MangaWithCounts extends Manga {
@@ -40,6 +41,8 @@ export interface Chapter {
   bookmark: boolean;
   lastPageRead: number;
   pageCount: number;
+  scanlator: string | null;
+  downloaded: boolean;
 }
 
 export interface Page {
@@ -186,4 +189,74 @@ export interface DownloadItem {
 export interface EngineStatus {
   status: "starting" | "ready" | "error";
   message: string | null;
+}
+
+export interface TrackStatus {
+  name: string;
+  value: number;
+}
+
+export interface Tracker {
+  id: number;
+  name: string;
+  iconUrl: string;
+  isLoggedIn: boolean;
+  /** OAuth trackers have one; the others log in with a username/e-mail and password. */
+  authUrl: string | null;
+  supportsReadingDates: boolean;
+  supportsPrivateTracking: boolean;
+  supportsTrackDeletion: boolean;
+  scores: string[];
+  statuses: TrackStatus[];
+}
+
+export interface TrackRecord {
+  id: number;
+  trackerId: number;
+  remoteId: string;
+  remoteUrl: string;
+  title: string;
+  status: number;
+  lastChapterRead: number;
+  totalChapters: number;
+  score: number;
+  displayScore: string;
+  /** Unix milliseconds; 0 when unset. */
+  startDate: number;
+  finishDate: number;
+  private: boolean;
+}
+
+export interface TrackSearchResult {
+  trackerId: number;
+  remoteId: string;
+  title: string;
+  coverUrl: string;
+  summary: string;
+  publishingStatus: string;
+  publishingType: string;
+  startDate: string;
+  totalChapters: number;
+  trackingUrl: string;
+}
+
+export interface MangaTracking {
+  /** False for local/MangaDex entries: Suwayomi can only track its own entries. */
+  supported: boolean;
+  trackers: Tracker[];
+  records: TrackRecord[];
+}
+
+export interface TrackPatch {
+  status?: number;
+  lastChapterRead?: number;
+  scoreString?: string;
+  startDate?: number;
+  finishDate?: number;
+  private?: boolean;
+}
+
+export interface LibraryUpdateResult {
+  timestamp: number;
+  newChapterIds: number[];
 }

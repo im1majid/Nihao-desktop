@@ -3,6 +3,12 @@
   "identifier": "default",
   "description": "Minimal permissions for the main window",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-is-fullscreen",
+    "dialog:allow-open",
+    "dialog:allow-save"
+  ]
 }
 

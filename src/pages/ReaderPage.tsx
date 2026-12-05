@@ -16,10 +16,16 @@ const WEBTOON_FIT: Record<FitMode, string> = {
   original: "mx-auto max-w-none",
 };
 
-function WebtoonPage({ index, src, fit }: { index: number; src: string; fit: FitMode }) {
+const BACKGROUND: Record<string, string> = {
+  white: "bg-white",
+  gray: "bg-[#202125]",
+  black: "bg-black",
+};
+
+function WebtoonPage({ index, src, fit, padding }: { index: number; src: string; fit: FitMode; padding: number }) {
   const [loaded, setLoaded] = useState(false);
   return (
-    <div data-page={index} className={loaded ? "" : "min-h-[60vh]"}>
+    <div data-page={index} className={loaded ? "" : "min-h-[60vh]"} style={{ paddingInline: `${padding}%` }}>
       <img
         src={src}
         loading="lazy"
@@ -36,6 +42,8 @@ function WebtoonPage({ index, src, fit }: { index: number; src: string; fit: Fit
 function Reader() {
   const reader = useAppStore((s) => s.reader);
   const incognitoMode = useAppStore((s) => s.incognitoMode);
+  const mangaId = useAppStore((s) => s.detail?.manga.id ?? null);
+  const { readerBackground, showPageNumber, readerFullscreen, webtoonSidePadding, onChapterFinished, themeMode } = useAppStore();
   const title = useAppStore((s) => s.detail?.manga.title ?? "");
   const { setPage, closeReader, openAdjacentChapter, setReaderMode, setReaderFit } = useAppStore();
   if (!reader) return null;
@@ -56,11 +64,12 @@ function Reader() {
     const secs = Math.round((Date.now() - startedAt.current) / 1000);
     startedAt.current = Date.now();
     try {
-      await api.updateProgress(chapter.id, pageRef.current, secs, incognitoMode);
+      const finished = await api.updateProgress(chapter.id, pageRef.current, secs, incognitoMode);
+      if (finished && mangaId !== null) onChapterFinished(mangaId);
     } catch {
       /* progress is best-effort */
     }
-  }, [chapter.id, incognitoMode]);
+  }, [chapter.id, incognitoMode, mangaId, onChapterFinished]);
 
   useEffect(() => {
     const id = setTimeout(() => void save(), 600);
@@ -98,6 +107,19 @@ function Reader() {
       return false; // not running inside Tauri
     }
   }, []);
+
+  // Settings → Reader → Fullscreen.
+  useEffect(() => {
+    if (!readerFullscreen) return;
+    void getCurrentWindow()
+      .setFullscreen(true)
+      .catch(() => {});
+    return () => {
+      void getCurrentWindow()
+        .setFullscreen(false)
+        .catch(() => {});
+    };
+  }, [readerFullscreen]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -183,11 +205,18 @@ function Reader() {
     else setHud((v) => !v);
   };
 
+  const bg =
+    readerBackground === "automatic"
+      ? themeMode === "light" ? BACKGROUND.white : BACKGROUND.black
+      : BACKGROUND[readerBackground];
+
   return (
-    <div className="relative h-full w-full bg-black" dir="ltr">
+    <div className={`relative h-full w-full ${bg}`} dir="ltr">
       <div ref={box} onClick={onClick} className={`h-full overflow-auto ${mode === "webtoon" ? "" : "flex"}`}>
         {mode === "webtoon" ? (
-          pages.map((p) => <WebtoonPage key={p.index} index={p.index} src={getPageUrl(chapter.id, p.index)} fit={fit} />)
+          pages.map((p) => (
+            <WebtoonPage key={p.index} index={p.index} src={getPageUrl(chapter.id, p.index)} fit={fit} padding={webtoonSidePadding} />
+          ))
         ) : (
           <img
             key={page}
@@ -198,6 +227,11 @@ function Reader() {
           />
         )}
       </div>
+      {showPageNumber && !hud && (
+        <div className="pointer-events-none absolute bottom-2 start-1/2 -translate-x-1/2 rounded-md bg-black/60 px-2 py-0.5 text-xs text-white [text-shadow:0_0_2px_black]">
+          {page + 1} / {total}
+        </div>
+      )}
       <ReaderControls
         visible={hud}
         title={title}

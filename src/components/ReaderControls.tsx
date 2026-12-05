@@ -21,7 +21,7 @@ interface Props {
 
 const seg = (active: boolean) =>
   `px-2.5 py-1 text-xs rounded-full font-medium transition-colors ${
-    active ? "bg-[#4FD8EB] text-[#00363D]" : "text-[#E1E3E3] hover:bg-white/10"
+    active ? "bg-m-primary text-m-on-primary" : "text-m-text hover:bg-m-overlay/10"
   }`;
 
 export default function ReaderControls(p: Props) {
@@ -33,20 +33,20 @@ export default function ReaderControls(p: Props) {
       <div
         className={`absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 py-3 transition-opacity ${hide}`}
       >
-        <button onClick={p.onBack} className="rounded-md p-1.5 hover:bg-white/10" title={`${t("back")} (Esc)`}>
+        <button onClick={p.onBack} className="rounded-md p-1.5 hover:bg-m-overlay/10" title={`${t("back")} (Esc)`}>
           <ArrowLeft className="size-5 rtl:rotate-180" />
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{p.title}</p>
           <p className="truncate text-xs text-zinc-400">{p.chapterName}</p>
         </div>
-        <button onClick={p.onPrevChapter} className="rounded-md p-1.5 hover:bg-white/10" title={t("prevChapter")}>
+        <button onClick={p.onPrevChapter} className="rounded-md p-1.5 hover:bg-m-overlay/10" title={t("prevChapter")}>
           <ChevronsLeft className="size-5 rtl:rotate-180" />
         </button>
-        <button onClick={p.onNextChapter} className="rounded-md p-1.5 hover:bg-white/10" title={t("nextChapter")}>
+        <button onClick={p.onNextChapter} className="rounded-md p-1.5 hover:bg-m-overlay/10" title={t("nextChapter")}>
           <ChevronsRight className="size-5 rtl:rotate-180" />
         </button>
-        <button onClick={p.onFullscreen} className="rounded-md p-1.5 hover:bg-white/10" title={`${t("fullscreen")} (F)`}>
+        <button onClick={p.onFullscreen} className="rounded-md p-1.5 hover:bg-m-overlay/10" title={`${t("fullscreen")} (F)`}>
           <Maximize className="size-5" />
         </button>
       </div>
@@ -65,19 +65,19 @@ export default function ReaderControls(p: Props) {
             value={p.page}
             dir={p.mode === "rtl" ? "rtl" : "ltr"}
             onChange={(e) => p.onSeek(Number(e.target.value))}
-            className="h-1 flex-1 cursor-pointer accent-[#4FD8EB]"
+            className="h-1 flex-1 cursor-pointer accent-m-primary"
             aria-label={t("page")}
           />
         </div>
         <div className="flex flex-wrap items-center justify-center gap-4">
-          <div className="flex gap-1 rounded-lg bg-white/5 p-1">
+          <div className="flex gap-1 rounded-lg bg-m-overlay/5 p-1">
             {(["webtoon", "rtl", "ltr"] as const).map((m) => (
               <button key={m} onClick={() => p.onMode(m)} className={seg(p.mode === m)}>
                 {t(m)}
               </button>
             ))}
           </div>
-          <div className="flex gap-1 rounded-lg bg-white/5 p-1">
+          <div className="flex gap-1 rounded-lg bg-m-overlay/5 p-1">
             {(
               [
                 ["width", "fitWidth"],

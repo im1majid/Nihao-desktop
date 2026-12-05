@@ -58,13 +58,13 @@ function SourceBadge({ src }: { src: SourceInfo }) {
       <img
         src={src.iconUrl}
         alt=""
-        className="size-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+        className="size-10 shrink-0 rounded-lg bg-m-high object-cover"
         onError={() => setErr(true)}
       />
     );
   }
   return (
-    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#18544E] text-sm font-bold text-[#4FD8EB]">
+    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-m-pill text-sm font-bold text-m-primary">
       {src.name.slice(0, 2).toUpperCase()}
     </div>
   );
@@ -102,31 +102,31 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div className="relative flex h-full flex-col bg-[#111414]">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
-        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+    <div className="relative flex h-full flex-col bg-m-bg">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-m-overlay/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-m-text hover:bg-m-overlay/5">
           <ArrowLeft className="size-5 rtl:rotate-180" />
         </button>
-        <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("extensionStores")}</h1>
+        <h1 className="text-lg font-semibold text-m-text">{t("extensionStores")}</h1>
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 pb-24">
         {extensionRepos.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-            <p className="text-3xl text-[#899391]">(・_・;)</p>
-            <p className="text-sm text-[#899391]">{t("noExtensionStores")}</p>
-            <p className="max-w-md text-xs text-[#899391]">{t("storeIndexHint")}</p>
+            <p className="text-3xl text-m-muted">(・_・;)</p>
+            <p className="text-sm text-m-muted">{t("noExtensionStores")}</p>
+            <p className="max-w-md text-xs text-m-muted">{t("storeIndexHint")}</p>
           </div>
         ) : (
           <ul className="mx-auto max-w-3xl space-y-2">
             {extensionRepos.map((r) => (
               <li
                 key={r.id}
-                className="flex items-center gap-3 rounded-xl border border-white/5 bg-[#1A1F1F] px-4 py-3"
+                className="flex items-center gap-3 rounded-xl border border-m-overlay/5 bg-m-surface px-4 py-3"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[#E1E3E3]">{r.name}</p>
-                  <p className="truncate text-xs text-[#899391] select-text">{r.indexUrl}</p>
+                  <p className="truncate text-sm font-medium text-m-text">{r.name}</p>
+                  <p className="truncate text-xs text-m-muted select-text">{r.indexUrl}</p>
                 </div>
                 <div className="flex items-center gap-1">
                   {r.website && (
@@ -134,7 +134,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                       href={r.website}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#4FD8EB]"
+                      className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-primary"
                       title={r.website}
                     >
                       <Globe className="size-4" />
@@ -145,7 +145,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                       href={r.discord}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#4FD8EB]"
+                      className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-primary"
                       title="Discord"
                     >
                       <MessageSquare className="size-4" />
@@ -156,14 +156,14 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                       void navigator.clipboard?.writeText(r.indexUrl).catch(() => {});
                       showToast(t("copiedUrl"));
                     }}
-                    className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
+                    className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-text"
                     title="Copy URL"
                   >
                     <Copy className="size-4" />
                   </button>
                   <button
                     onClick={() => void deleteExtensionRepo(r.id)}
-                    className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#F28B82]"
+                    className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-error"
                     title={t("delete")}
                   >
                     <Trash2 className="size-4" />
@@ -181,7 +181,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
           setErr(null);
           setAddOpen(true);
         }}
-        className="absolute bottom-6 end-6 flex items-center gap-2 rounded-2xl bg-[#4FD8EB] px-5 py-3.5 text-sm font-semibold text-[#00363D] shadow-xl transition hover:bg-[#52E0C4]"
+        className="absolute bottom-6 end-6 flex items-center gap-2 rounded-2xl bg-m-primary px-5 py-3.5 text-sm font-semibold text-m-on-primary shadow-xl transition hover:bg-m-primary-alt"
       >
         <Plus className="size-5" />
         {t("add")}
@@ -189,10 +189,10 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
 
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#202626] p-6 shadow-2xl">
-            <h2 className="text-lg font-semibold text-[#E1E3E3]">{t("addExtensionStore")}</h2>
-            <p className="mt-1 text-xs text-[#899391]">{t("storeIndexHint")}</p>
-            <label className="mt-4 block text-xs font-medium text-[#4FD8EB]">{t("storeIndexUrl")}</label>
+          <div className="w-full max-w-md rounded-2xl bg-m-high p-6 shadow-2xl">
+            <h2 className="text-lg font-semibold text-m-text">{t("addExtensionStore")}</h2>
+            <p className="mt-1 text-xs text-m-muted">{t("storeIndexHint")}</p>
+            <label className="mt-4 block text-xs font-medium text-m-primary">{t("storeIndexUrl")}</label>
             <input
               autoFocus
               value={url}
@@ -202,20 +202,20 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                 if (e.key === "Escape") setAddOpen(false);
               }}
               placeholder="https://raw.githubusercontent.com/.../index.pb"
-              className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#111414] px-3.5 py-2.5 text-sm text-[#E1E3E3] outline-none select-text focus:border-[#4FD8EB]"
+              className="mt-1.5 w-full rounded-xl border border-m-overlay/10 bg-m-bg px-3.5 py-2.5 text-sm text-m-text outline-none select-text focus:border-m-primary"
             />
-            {err && <p className="mt-2 text-xs text-[#F28B82]">{err}</p>}
+            {err && <p className="mt-2 text-xs text-m-error">{err}</p>}
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setAddOpen(false)}
-                className="rounded-full px-4 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-white/5"
+                className="rounded-full px-4 py-2 text-sm font-medium text-m-primary hover:bg-m-overlay/5"
               >
                 {t("cancel")}
               </button>
               <button
                 onClick={() => void submit()}
                 disabled={submitting || !url.trim()}
-                className="flex items-center gap-2 rounded-full bg-[#4FD8EB] px-5 py-2 text-sm font-semibold text-[#00363D] hover:bg-[#52E0C4] disabled:opacity-50"
+                className="flex items-center gap-2 rounded-full bg-m-primary px-5 py-2 text-sm font-semibold text-m-on-primary hover:bg-m-primary-alt disabled:opacity-50"
               >
                 {submitting && <Loader2 className="size-4 animate-spin" />}
                 {t("add")}
@@ -247,41 +247,41 @@ function SourcesFilterView({ onBack }: { onBack: () => void }) {
   }, [sources]);
 
   return (
-    <div className="flex h-full flex-col bg-[#111414]">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
-        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+    <div className="flex h-full flex-col bg-m-bg">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-m-overlay/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-m-text hover:bg-m-overlay/5">
           <ArrowLeft className="size-5 rtl:rotate-180" />
         </button>
-        <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("sourcesFilter")}</h1>
+        <h1 className="text-lg font-semibold text-m-text">{t("sourcesFilter")}</h1>
       </header>
       <div className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-2xl space-y-6">
           {byLang.map(([lang, list]) => {
             const langEnabled = !disabledLanguages.includes(lang);
             return (
-              <div key={lang} className="overflow-hidden rounded-xl border border-white/5 bg-[#1A1F1F]">
-                <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
-                  <span className="text-sm font-semibold text-[#4FD8EB]">{langLabel(lang)}</span>
+              <div key={lang} className="overflow-hidden rounded-xl border border-m-overlay/5 bg-m-surface">
+                <div className="flex items-center justify-between border-b border-m-overlay/5 px-4 py-3">
+                  <span className="text-sm font-semibold text-m-primary">{langLabel(lang)}</span>
                   <Switch checked={langEnabled} onChange={() => toggleLanguageEnabled(lang)} />
                 </div>
                 {langEnabled && (
-                  <div className="divide-y divide-white/5">
+                  <div className="divide-y divide-m-overlay/5">
                     {list.map((s) => {
                       const enabled = !disabledSourceIds.includes(s.id);
                       return (
                         <label
                           key={s.id}
-                          className="flex cursor-pointer items-center justify-between px-4 py-2.5 hover:bg-white/5"
+                          className="flex cursor-pointer items-center justify-between px-4 py-2.5 hover:bg-m-overlay/5"
                         >
                           <div className="flex items-center gap-3">
                             <SourceBadge src={s} />
-                            <span className="text-sm text-[#E1E3E3]">{s.isLocal ? t("localSource") : s.name}</span>
+                            <span className="text-sm text-m-text">{s.isLocal ? t("localSource") : s.name}</span>
                           </div>
                           <input
                             type="checkbox"
                             checked={enabled}
                             onChange={() => toggleSourceEnabled(s.id)}
-                            className="size-4 accent-[#4FD8EB]"
+                            className="size-4 accent-m-primary"
                           />
                         </label>
                       );
@@ -316,6 +316,7 @@ function GlobalSearchView({
     setGlobalSearchChip,
     setGlobalSearchScroll,
     runGlobalSearch,
+    hideInLibraryItems,
   } = useAppStore();
   const { query, submittedQuery, chip, rows, scrollTop, runId } = globalSearch;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -368,17 +369,17 @@ function GlobalSearchView({
 
   const chipBtn = (active: boolean) =>
     `rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-      active ? "bg-[#18544E] text-[#4FD8EB]" : "bg-[#202626] text-[#899391] hover:text-[#E1E3E3]"
+      active ? "bg-m-pill text-m-primary" : "bg-m-high text-m-muted hover:text-m-text"
     }`;
 
   return (
-    <div className="flex h-full flex-col bg-[#111414]">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 px-4">
-        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+    <div className="flex h-full flex-col bg-m-bg">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-m-overlay/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-m-text hover:bg-m-overlay/5">
           <ArrowLeft className="size-5 rtl:rotate-180" />
         </button>
-        <div className="flex flex-1 items-center gap-2 rounded-full bg-[#202626] px-4 py-1.5">
-          <Search className="size-4 text-[#899391]" />
+        <div className="flex flex-1 items-center gap-2 rounded-full bg-m-high px-4 py-1.5">
+          <Search className="size-4 text-m-muted" />
           <input
             autoFocus={rows.length === 0}
             value={query}
@@ -387,12 +388,12 @@ function GlobalSearchView({
               if (e.key === "Enter") void runGlobalSearch(query);
             }}
             placeholder={t("globalSearch")}
-            className="flex-1 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+            className="flex-1 bg-transparent text-sm text-m-text outline-none select-text placeholder:text-m-muted"
           />
           {query && (
             <button
               onClick={() => setGlobalSearchQuery("")}
-              className="rounded-full p-0.5 text-[#899391] hover:text-[#E1E3E3]"
+              className="rounded-full p-0.5 text-m-muted hover:text-m-text"
             >
               <X className="size-4" />
             </button>
@@ -401,13 +402,13 @@ function GlobalSearchView({
         <button
           onClick={() => void runGlobalSearch(query)}
           disabled={!query.trim()}
-          className="rounded-full bg-[#4FD8EB] px-4 py-1.5 text-xs font-semibold text-[#00363D] hover:bg-[#52E0C4] disabled:opacity-50"
+          className="rounded-full bg-m-primary px-4 py-1.5 text-xs font-semibold text-m-on-primary hover:bg-m-primary-alt disabled:opacity-50"
         >
           {t("search")}
         </button>
       </header>
 
-      <div className="flex items-center gap-2 border-b border-white/5 px-6 py-2.5">
+      <div className="flex items-center gap-2 border-b border-m-overlay/5 px-6 py-2.5">
         <button onClick={() => setGlobalSearchChip("pinned")} className={chipBtn(chip === "pinned")}>
           {t("pinned")}
         </button>
@@ -418,8 +419,8 @@ function GlobalSearchView({
           {t("hasResults")}
         </button>
         {searching && (
-          <span className="ms-auto flex items-center gap-1.5 text-xs text-[#899391]">
-            <Loader2 className="size-3.5 animate-spin text-[#4FD8EB]" />
+          <span className="ms-auto flex items-center gap-1.5 text-xs text-m-muted">
+            <Loader2 className="size-3.5 animate-spin text-m-primary" />
             {rows.length - pendingCount}/{rows.length}
           </span>
         )}
@@ -435,10 +436,10 @@ function GlobalSearchView({
         {displayed.length === 0 ? (
           searching ? (
             <div className="flex h-40 items-center justify-center">
-              <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+              <Loader2 className="size-6 animate-spin text-m-primary" />
             </div>
           ) : (
-            <p className="pt-16 text-center text-sm text-[#899391]">{submittedQuery ? t("noResults") : ""}</p>
+            <p className="pt-16 text-center text-sm text-m-muted">{submittedQuery ? t("noResults") : ""}</p>
           )
         ) : (
           <div className="space-y-6">
@@ -446,33 +447,33 @@ function GlobalSearchView({
               <section key={r.sourceId}>
                 <div className="mb-2 flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-semibold text-[#E1E3E3]">{r.sourceName}</h3>
-                    <p className="text-xs text-[#899391]">{langLabel(r.lang)}</p>
+                    <h3 className="text-sm font-semibold text-m-text">{r.sourceName}</h3>
+                    <p className="text-xs text-m-muted">{langLabel(r.lang)}</p>
                   </div>
                   {r.status === "pending" ? (
-                    <Loader2 className="size-4 animate-spin text-[#4FD8EB]" />
+                    <Loader2 className="size-4 animate-spin text-m-primary" />
                   ) : (
-                    <span className="text-xs text-[#899391]">{r.items.length}</span>
+                    <span className="text-xs text-m-muted">{r.items.length}</span>
                   )}
                 </div>
                 {r.status === "pending" ? null : r.error ? (
-                  <p className="text-xs text-[#F28B82]">{r.error}</p>
+                  <p className="text-xs text-m-error">{r.error}</p>
                 ) : r.items.length === 0 ? (
-                  <p className="text-xs text-[#899391]">{t("noResults")}</p>
+                  <p className="text-xs text-m-muted">{t("noResults")}</p>
                 ) : (
                   <div className="flex gap-3 overflow-x-auto pb-2">
-                    {r.items.map((item) => (
+                    {r.items.filter((item) => !hideInLibraryItems || !item.inLibrary).map((item) => (
                       <button
                         key={item.url}
                         onClick={() => void openRemoteManga(item.sourceId, item.url)}
-                        className="group relative w-32 shrink-0 overflow-hidden rounded-[12px] bg-[#1A1F1F] text-start hover:ring-1 hover:ring-[#4FD8EB]"
+                        className="group relative w-32 shrink-0 overflow-hidden rounded-[12px] bg-m-surface text-start hover:ring-1 hover:ring-m-primary"
                       >
-                        <div className="relative aspect-[2/3] w-full bg-[#202626]">
+                        <div className="relative aspect-[2/3] w-full bg-m-high">
                           {item.cover && (
                             <img src={getProxyUrl(item.cover)} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
                           )}
                           {item.inLibrary && (
-                            <span className="absolute start-1.5 top-1.5 rounded bg-[#4FD8EB] px-1.5 py-0.5 text-[10px] font-bold text-[#00363D]">
+                            <span className="absolute start-1.5 top-1.5 rounded bg-m-primary px-1.5 py-0.5 text-[10px] font-bold text-m-on-primary">
                               {t("inLibrary")}
                             </span>
                           )}
@@ -506,7 +507,7 @@ function SourceBrowseView({
   onBack: () => void;
 }) {
   const t = useT();
-  const { openRemoteManga, importFolder } = useAppStore();
+  const { openRemoteManga, importFolder, hideInLibraryItems } = useAppStore();
   const [mode, setMode] = useState<"popular" | "latest" | "search">(initialMode);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<RemoteMangaItem[]>([]);
@@ -536,18 +537,18 @@ function SourceBrowseView({
 
   if (source.isLocal) {
     return (
-      <div className="flex h-full flex-col bg-[#111414]">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
-          <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+      <div className="flex h-full flex-col bg-m-bg">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-m-overlay/5 px-4">
+          <button onClick={onBack} className="rounded-full p-2 text-m-text hover:bg-m-overlay/5">
             <ArrowLeft className="size-5 rtl:rotate-180" />
           </button>
-          <h1 className="text-lg font-semibold text-[#E1E3E3]">{t("localSource")}</h1>
+          <h1 className="text-lg font-semibold text-m-text">{t("localSource")}</h1>
         </header>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="max-w-md text-sm text-[#899391]">{t("emptyLibraryHint")}</p>
+          <p className="max-w-md text-sm text-m-muted">{t("emptyLibraryHint")}</p>
           <button
             onClick={() => void importFolder()}
-            className="flex items-center gap-2 rounded-full bg-[#4FD8EB] px-5 py-2.5 text-sm font-semibold text-[#00363D] hover:bg-[#52E0C4]"
+            className="flex items-center gap-2 rounded-full bg-m-primary px-5 py-2.5 text-sm font-semibold text-m-on-primary hover:bg-m-primary-alt"
           >
             <FolderPlus className="size-4" />
             {t("importFolder")}
@@ -559,18 +560,18 @@ function SourceBrowseView({
 
   const chip = (active: boolean) =>
     `rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-      active ? "bg-[#18544E] text-[#4FD8EB]" : "bg-[#202626] text-[#899391] hover:text-[#E1E3E3]"
+      active ? "bg-m-pill text-m-primary" : "bg-m-high text-m-muted hover:text-m-text"
     }`;
 
   return (
-    <div className="flex h-full flex-col bg-[#111414]">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 px-4">
-        <button onClick={onBack} className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5">
+    <div className="flex h-full flex-col bg-m-bg">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-m-overlay/5 px-4">
+        <button onClick={onBack} className="rounded-full p-2 text-m-text hover:bg-m-overlay/5">
           <ArrowLeft className="size-5 rtl:rotate-180" />
         </button>
-        <h1 className="truncate text-lg font-semibold text-[#E1E3E3]">{source.name}</h1>
-        <div className="ms-auto flex items-center gap-2 rounded-full bg-[#202626] px-3 py-1">
-          <Search className="size-4 text-[#899391]" />
+        <h1 className="truncate text-lg font-semibold text-m-text">{source.name}</h1>
+        <div className="ms-auto flex items-center gap-2 rounded-full bg-m-high px-3 py-1">
+          <Search className="size-4 text-m-muted" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -582,12 +583,12 @@ function SourceBrowseView({
               }
             }}
             placeholder={t("search")}
-            className="w-44 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+            className="w-44 bg-transparent text-sm text-m-text outline-none select-text placeholder:text-m-muted"
           />
         </div>
       </header>
 
-      <div className="flex items-center gap-2 border-b border-white/5 px-6 py-2.5">
+      <div className="flex items-center gap-2 border-b border-m-overlay/5 px-6 py-2.5">
         <button onClick={() => setMode("popular")} className={chip(mode === "popular")}>
           {t("popular")}
         </button>
@@ -597,23 +598,23 @@ function SourceBrowseView({
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
-        {err && <p className="mb-4 rounded-xl bg-[#F28B82]/10 p-3 text-sm text-[#F28B82]">{err}</p>}
+        {err && <p className="mb-4 rounded-xl bg-m-error/10 p-3 text-sm text-m-error">{err}</p>}
         {busy && items.length === 0 ? (
           <div className="flex h-48 items-center justify-center">
-            <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+            <Loader2 className="size-6 animate-spin text-m-primary" />
           </div>
         ) : items.length === 0 ? (
-          <p className="pt-16 text-center text-sm text-[#899391]">{t("noResults")}</p>
+          <p className="pt-16 text-center text-sm text-m-muted">{t("noResults")}</p>
         ) : (
           <>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">
-              {items.map((item) => (
+              {items.filter((item) => !hideInLibraryItems || !item.inLibrary).map((item) => (
                 <button
                   key={item.url}
                   onClick={() => void openRemoteManga(item.sourceId, item.url)}
-                  className="group relative overflow-hidden rounded-[12px] bg-[#1A1F1F] text-start hover:ring-1 hover:ring-[#4FD8EB]"
+                  className="group relative overflow-hidden rounded-[12px] bg-m-surface text-start hover:ring-1 hover:ring-m-primary"
                 >
-                  <div className="relative aspect-[2/3] w-full bg-[#202626]">
+                  <div className="relative aspect-[2/3] w-full bg-m-high">
                     {item.cover && (
                       <img
                         src={getProxyUrl(item.cover)}
@@ -623,7 +624,7 @@ function SourceBrowseView({
                       />
                     )}
                     {item.inLibrary && (
-                      <span className="absolute start-2 top-2 rounded-md bg-[#4FD8EB] px-1.5 py-0.5 text-[11px] font-bold text-[#00363D]">
+                      <span className="absolute start-2 top-2 rounded-md bg-m-primary px-1.5 py-0.5 text-[11px] font-bold text-m-on-primary">
                         {t("inLibrary")}
                       </span>
                     )}
@@ -642,7 +643,7 @@ function SourceBrowseView({
                   void load(mode, query, next);
                 }}
                 disabled={busy}
-                className="rounded-full bg-[#202626] px-6 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-[#283131] disabled:opacity-50"
+                className="rounded-full bg-m-high px-6 py-2 text-sm font-medium text-m-primary hover:bg-m-highest disabled:opacity-50"
               >
                 {busy ? t("loading") : "Load more"}
               </button>
@@ -754,8 +755,10 @@ function BrowseTabsView() {
 
   // ---- Extensions Tab Data ----
   const extQ = extQuery.trim().toLowerCase();
+  const allowedWarnings = useAppStore((s) => s.allowedContentWarnings);
   const filterExt = (e: ExtensionItem) =>
-    !disabledLanguages.includes(e.lang) && (!extQ || e.name.toLowerCase().includes(extQ) || e.lang.includes(extQ));
+    !disabledLanguages.includes(e.lang) &&
+    allowedWarnings.includes(e.nsfw ? "nsfw" : e.isMixed ? "mixed" : "safe") && (!extQ || e.name.toLowerCase().includes(extQ) || e.lang.includes(extQ));
   const installedExts = (extensionsPayload?.installed ?? []).filter(filterExt);
   const availableExtsByLang = useMemo(() => {
     const map = new Map<string, ExtensionItem[]>();
@@ -765,7 +768,7 @@ function BrowseTabsView() {
       else map.set(e.lang, [e]);
     }
     return Array.from(map.entries());
-  }, [extensionsPayload, extQ, disabledLanguages]);
+  }, [extensionsPayload, extQ, disabledLanguages, allowedWarnings]);
 
   const allExtLangs = useMemo(() => {
     const set = new Set<string>();
@@ -805,45 +808,45 @@ function BrowseTabsView() {
   ];
 
   return (
-    <div className="flex h-full flex-col bg-[#111414]">
+    <div className="flex h-full flex-col bg-m-bg">
       {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 px-6">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-m-overlay/5 px-6">
         {browseTab === "extensions" && extSearchOpen ? (
-          <div className="flex flex-1 items-center gap-2 rounded-full bg-[#202626] px-4 py-1.5">
-            <Search className="size-4 text-[#899391]" />
+          <div className="flex flex-1 items-center gap-2 rounded-full bg-m-high px-4 py-1.5">
+            <Search className="size-4 text-m-muted" />
             <input
               autoFocus
               value={extQuery}
               onChange={(e) => setExtQuery(e.target.value)}
               placeholder={t("search")}
-              className="flex-1 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+              className="flex-1 bg-transparent text-sm text-m-text outline-none select-text placeholder:text-m-muted"
             />
             <button
               onClick={() => {
                 setExtQuery("");
                 setExtSearchOpen(false);
               }}
-              className="rounded-full p-1 text-[#899391] hover:text-[#E1E3E3]"
+              className="rounded-full p-1 text-m-muted hover:text-m-text"
             >
               <X className="size-4" />
             </button>
           </div>
         ) : (
           <>
-            <h1 className="text-xl font-semibold text-[#E1E3E3]">{t("browse")}</h1>
+            <h1 className="text-xl font-semibold text-m-text">{t("browse")}</h1>
             <div className="ms-auto flex items-center gap-1">
               {browseTab === "sources" && (
                 <>
                   <button
                     onClick={() => setBrowseView({ kind: "globalSearch" })}
-                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                     title={t("globalSearch")}
                   >
                     <Search className="size-5" />
                   </button>
                   <button
                     onClick={() => setBrowseView({ kind: "sourcesFilter" })}
-                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                     title={t("sourcesFilter")}
                   >
                     <ListFilter className="size-5" />
@@ -854,7 +857,7 @@ function BrowseTabsView() {
                 <>
                   <button
                     onClick={() => setExtSearchOpen(true)}
-                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                     title={t("search")}
                   >
                     <Search className="size-5" />
@@ -862,15 +865,15 @@ function BrowseTabsView() {
                   <button
                     onClick={() => void loadExtensions()}
                     disabled={loading}
-                    className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                    className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                     title={t("refreshLibrary")}
                   >
-                    <RefreshCw className={`size-5 ${loading ? "animate-spin text-[#4FD8EB]" : ""}`} />
+                    <RefreshCw className={`size-5 ${loading ? "animate-spin text-m-primary" : ""}`} />
                   </button>
                   <div className="relative">
                     <button
                       onClick={() => setExtMenuOpen((v) => !v)}
-                      className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                      className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                       aria-label="Extensions menu"
                     >
                       <MoreVertical className="size-5" />
@@ -878,15 +881,15 @@ function BrowseTabsView() {
                     {extMenuOpen && (
                       <>
                         <div className="fixed inset-0 z-20" onClick={() => setExtMenuOpen(false)} />
-                        <div className="absolute end-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border border-white/10 bg-[#202626] py-1 shadow-2xl">
+                        <div className="absolute end-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border border-m-overlay/10 bg-m-high py-1 shadow-2xl">
                           <button
                             onClick={() => {
                               setExtMenuOpen(false);
                               setExtFilterOpen(true);
                             }}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-[#E1E3E3] hover:bg-white/5"
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-m-text hover:bg-m-overlay/5"
                           >
-                            <ListFilter className="size-4 text-[#4FD8EB]" />
+                            <ListFilter className="size-4 text-m-primary" />
                             {t("filter")}
                           </button>
                           <button
@@ -894,9 +897,9 @@ function BrowseTabsView() {
                               setExtMenuOpen(false);
                               setBrowseView({ kind: "stores" });
                             }}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-[#E1E3E3] hover:bg-white/5"
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-m-text hover:bg-m-overlay/5"
                           >
-                            <Globe className="size-4 text-[#4FD8EB]" />
+                            <Globe className="size-4 text-m-primary" />
                             {t("extensionStores")}
                           </button>
                         </div>
@@ -911,7 +914,7 @@ function BrowseTabsView() {
       </header>
 
       {/* 3 Sub-Tabs: Sources | Extensions | Migrate */}
-      <div className="grid shrink-0 grid-cols-3 border-b border-white/5 bg-[#111414]">
+      <div className="grid shrink-0 grid-cols-3 border-b border-m-overlay/5 bg-m-bg">
         {tabs.map((tab) => {
           const active = browseTab === tab.id;
           return (
@@ -919,11 +922,11 @@ function BrowseTabsView() {
               key={tab.id}
               onClick={() => setBrowseTab(tab.id)}
               className={`relative py-3 text-sm font-medium transition-colors ${
-                active ? "text-[#4FD8EB]" : "text-[#899391] hover:text-[#E1E3E3]"
+                active ? "text-m-primary" : "text-m-muted hover:text-m-text"
               }`}
             >
               {tab.label}
-              {active && <span className="absolute inset-x-10 bottom-0 h-0.5 rounded-full bg-[#4FD8EB]" />}
+              {active && <span className="absolute inset-x-10 bottom-0 h-0.5 rounded-full bg-m-primary" />}
             </button>
           );
         })}
@@ -935,7 +938,7 @@ function BrowseTabsView() {
           <div className="pb-6">
             {pinnedSources.length > 0 && (
               <section>
-                <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">{t("pinned")}</h2>
+                <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-m-muted">{t("pinned")}</h2>
                 {pinnedSources.map((s) => (
                   <SourceRow
                     key={`pin-${s.id}`}
@@ -949,7 +952,7 @@ function BrowseTabsView() {
             )}
             {groupedSources.map(([lang, list]) => (
               <section key={lang}>
-                <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">
+                <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-m-muted">
                   {langLabel(lang)}
                 </h2>
                 {list.map((s) => (
@@ -969,17 +972,17 @@ function BrowseTabsView() {
         {browseTab === "extensions" && (
           <div className="pb-8">
             {extensionsPayload?.errors && extensionsPayload.errors.length > 0 && (
-              <div className="mx-6 mt-4 rounded-xl border border-[#F28B82]/30 bg-[#F28B82]/10 px-4 py-2.5 text-xs text-[#F28B82]">
+              <div className="mx-6 mt-4 rounded-xl border border-m-error/30 bg-m-error/10 px-4 py-2.5 text-xs text-m-error">
                 {extensionsPayload.errors.join(" · ")}
               </div>
             )}
 
             {!extensionsPayload?.suwayomiConnected && (
-              <div className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#4FD8EB]/20 bg-[#1A1F1F] px-4 py-3 text-xs text-[#899391]">
+              <div className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border border-m-primary/20 bg-m-surface px-4 py-3 text-xs text-m-muted">
                 <span>{t("suwayomiRequired")}</span>
                 <button
                   onClick={() => setBrowseView({ kind: "stores" })}
-                  className="shrink-0 font-semibold text-[#4FD8EB] hover:underline"
+                  className="shrink-0 font-semibold text-m-primary hover:underline"
                 >
                   {t("extensionStores")}
                 </button>
@@ -988,15 +991,15 @@ function BrowseTabsView() {
 
             {loading && !extensionsPayload ? (
               <div className="flex h-48 items-center justify-center">
-                <Loader2 className="size-6 animate-spin text-[#4FD8EB]" />
+                <Loader2 className="size-6 animate-spin text-m-primary" />
               </div>
             ) : installedExts.length === 0 && availableExtsByLang.length === 0 ? (
               <div className="flex h-64 flex-col items-center justify-center gap-3 p-6 text-center">
-                <p className="text-3xl text-[#899391]">(・_・;)</p>
-                <p className="text-sm text-[#899391]">{t("noExtensionStores")}</p>
+                <p className="text-3xl text-m-muted">(・_・;)</p>
+                <p className="text-sm text-m-muted">{t("noExtensionStores")}</p>
                 <button
                   onClick={() => setBrowseView({ kind: "stores" })}
-                  className="rounded-full bg-[#4FD8EB] px-5 py-2 text-sm font-semibold text-[#00363D] hover:bg-[#52E0C4]"
+                  className="rounded-full bg-m-primary px-5 py-2 text-sm font-semibold text-m-on-primary hover:bg-m-primary-alt"
                 >
                   {t("extensionStores")}
                 </button>
@@ -1005,47 +1008,47 @@ function BrowseTabsView() {
               <>
                 {installedExts.length > 0 && (
                   <section>
-                    <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">{t("installed")}</h2>
+                    <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-m-muted">{t("installed")}</h2>
                     {installedExts.map((ext) => (
                       <div
                         key={ext.pkgName}
-                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-[#1A1F1F]"
+                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-m-surface"
                       >
                         <img
                           src={ext.iconUrl}
                           alt=""
-                          className="size-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+                          className="size-10 shrink-0 rounded-lg bg-m-high object-cover"
                           onError={(e) => (e.currentTarget.style.visibility = "hidden")}
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-medium text-[#E1E3E3]">{ext.name}</p>
-                            <span className="rounded bg-[#202626] px-1.5 py-0.5 text-[10px] text-[#899391]">
+                            <p className="truncate text-sm font-medium text-m-text">{ext.name}</p>
+                            <span className="rounded bg-m-high px-1.5 py-0.5 text-[10px] text-m-muted">
                               {ext.repoName}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2 text-xs text-[#899391]">
+                          <div className="flex items-center gap-2 text-xs text-m-muted">
                             <span>{langLabel(ext.lang)}</span>
                             <span>{ext.versionName}</span>
                             {ext.isMixed && (
-                              <span className="rounded bg-[#283131] px-1.5 py-0.5 text-[10px] text-[#E1E3E3]">
+                              <span className="rounded bg-m-highest px-1.5 py-0.5 text-[10px] text-m-text">
                                 {t("mixed")}
                               </span>
                             )}
                             {ext.nsfw && (
-                              <span className="rounded bg-[#F28B82]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#F28B82]">
+                              <span className="rounded bg-m-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-m-error">
                                 {t("nsfw18")}
                               </span>
                             )}
                           </div>
                         </div>
                         {extensionOps[ext.pkgName] ? (
-                          <Loader2 className="m-2 size-4 animate-spin text-[#4FD8EB]" />
+                          <Loader2 className="m-2 size-4 animate-spin text-m-primary" />
                         ) : (
                           ext.hasUpdate && (
                             <button
                               onClick={() => void updateExtension(ext.pkgName)}
-                              className="rounded-full px-3 py-1.5 text-xs font-semibold text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+                              className="rounded-full px-3 py-1.5 text-xs font-semibold text-m-primary hover:bg-m-primary/15"
                             >
                               {t("update")}
                             </button>
@@ -1054,7 +1057,7 @@ function BrowseTabsView() {
                         <button
                           onClick={() => setSelectedExt(ext)}
                           disabled={!!extensionOps[ext.pkgName]}
-                          className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3] disabled:opacity-40"
+                          className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-text disabled:opacity-40"
                           title={t("settings")}
                         >
                           <Settings className="size-4" />
@@ -1066,26 +1069,26 @@ function BrowseTabsView() {
 
                 {availableExtsByLang.map(([lang, list]) => (
                   <section key={lang}>
-                    <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-[#899391]">{langLabel(lang)}</h2>
+                    <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-m-muted">{langLabel(lang)}</h2>
                     {list.map((ext) => (
                       <div
                         key={ext.pkgName}
-                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-[#1A1F1F]"
+                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-m-surface"
                       >
                         <img
                           src={ext.iconUrl}
                           alt=""
                           loading="lazy"
-                          className="size-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+                          className="size-10 shrink-0 rounded-lg bg-m-high object-cover"
                           onError={(e) => (e.currentTarget.style.visibility = "hidden")}
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-[#E1E3E3]">{ext.name}</p>
-                          <div className="flex items-center gap-2 text-xs text-[#899391]">
+                          <p className="truncate text-sm font-medium text-m-text">{ext.name}</p>
+                          <div className="flex items-center gap-2 text-xs text-m-muted">
                             <span>{langLabel(ext.lang)}</span>
                             <span>{ext.versionName}</span>
                             {ext.nsfw && (
-                              <span className="rounded bg-[#F28B82]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#F28B82]">
+                              <span className="rounded bg-m-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-m-error">
                                 {t("nsfw18")}
                               </span>
                             )}
@@ -1101,7 +1104,7 @@ function BrowseTabsView() {
                           }}
                           disabled={!!extensionOps[ext.pkgName]}
                           title={t("install")}
-                          className="rounded-full p-2 text-[#4FD8EB] hover:bg-[#4FD8EB]/15 disabled:cursor-wait"
+                          className="rounded-full p-2 text-m-primary hover:bg-m-primary/15 disabled:cursor-wait"
                         >
                           {extensionOps[ext.pkgName] ? (
                             <Loader2 className="size-4 animate-spin" />
@@ -1121,24 +1124,24 @@ function BrowseTabsView() {
         {browseTab === "migrate" && (
           <div className="pb-6">
             <div className="flex items-center gap-2 px-6 py-3">
-              <p className="flex-1 text-sm font-semibold text-[#899391]">{t("selectSourceMigrate")}</p>
+              <p className="flex-1 text-sm font-semibold text-m-muted">{t("selectSourceMigrate")}</p>
               <button
                 onClick={() => setMigrateSort((s) => (s === "alpha" ? "count" : "alpha"))}
-                className="rounded-full px-2.5 py-1 text-xs font-medium text-[#E1E3E3] hover:bg-white/5"
+                className="rounded-full px-2.5 py-1 text-xs font-medium text-m-text hover:bg-m-overlay/5"
                 title={t("sort")}
               >
                 {migrateSort === "alpha" ? "A-Z" : "#"}
               </button>
               <button
                 onClick={() => setMigrateAsc((a) => !a)}
-                className="rounded-full p-1.5 text-[#E1E3E3] hover:bg-white/5"
+                className="rounded-full p-1.5 text-m-text hover:bg-m-overlay/5"
                 title={t("sort")}
               >
                 {migrateAsc ? <ArrowUp className="size-4" /> : <ArrowDown className="size-4" />}
               </button>
             </div>
             {migrateGroups.length === 0 ? (
-              <p className="pt-16 text-center text-sm text-[#899391]">{t("noMigrateSources")}</p>
+              <p className="pt-16 text-center text-sm text-m-muted">{t("noMigrateSources")}</p>
             ) : (
               <div>
                 {migrateGroups.map((g) => {
@@ -1148,27 +1151,27 @@ function BrowseTabsView() {
                     <div key={g.sourceId}>
                       <button
                         onClick={() => setSelectedMigrateSource(expanded ? null : g.sourceId)}
-                        className="flex w-full items-center gap-3.5 px-6 py-3 text-start hover:bg-[#1A1F1F]"
+                        className="flex w-full items-center gap-3.5 px-6 py-3 text-start hover:bg-m-surface"
                       >
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#18544E] text-sm font-bold text-[#4FD8EB]">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-m-pill text-sm font-bold text-m-primary">
                           {g.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-[#E1E3E3]">{g.name}</p>
-                          <p className="text-xs text-[#899391]">{langLabel(g.lang)}</p>
+                          <p className="truncate text-sm font-medium text-m-text">{g.name}</p>
+                          <p className="text-xs text-m-muted">{langLabel(g.lang)}</p>
                         </div>
-                        <span className="rounded-full bg-[#4FD8EB] px-2.5 py-0.5 text-xs font-bold text-[#00363D]">
+                        <span className="rounded-full bg-m-primary px-2.5 py-0.5 text-xs font-bold text-m-on-primary">
                           {g.count}
                         </span>
                       </button>
                       {expanded && (
-                        <div className="border-y border-white/5 bg-[#1A1F1F]/60 px-6 py-2">
+                        <div className="border-y border-m-overlay/5 bg-m-surface/60 px-6 py-2">
                           {entries.map((m) => (
                             <div key={m.id} className="flex items-center justify-between py-2">
-                              <span className="truncate text-sm text-[#E1E3E3]">{m.title}</span>
+                              <span className="truncate text-sm text-m-text">{m.title}</span>
                               <button
                                 onClick={() => setBrowseView({ kind: "globalSearch", initialQuery: m.title })}
-                                className="flex items-center gap-1.5 rounded-full bg-[#18544E] px-3 py-1 text-xs font-medium text-[#4FD8EB] hover:bg-[#4FD8EB]/20"
+                                className="flex items-center gap-1.5 rounded-full bg-m-pill px-3 py-1 text-xs font-medium text-m-primary hover:bg-m-primary/20"
                               >
                                 <ArrowUpDown className="size-3.5" />
                                 {t("migrate")}
@@ -1189,21 +1192,21 @@ function BrowseTabsView() {
       {/* Extension Language Filter Modal */}
       {extFilterOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setExtFilterOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-[#202626] p-5 shadow-2xl">
-            <h3 className="mb-3 text-base font-semibold text-[#E1E3E3]">{t("filter")}</h3>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-m-high p-5 shadow-2xl">
+            <h3 className="mb-3 text-base font-semibold text-m-text">{t("filter")}</h3>
             <div className="max-h-72 space-y-1 overflow-y-auto">
               {allExtLangs.map((lang) => {
                 const enabled = !disabledLanguages.includes(lang);
                 return (
-                  <label key={lang} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2 hover:bg-white/5">
-                    <span className="text-sm text-[#E1E3E3]">{langLabel(lang)}</span>
+                  <label key={lang} className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2 hover:bg-m-overlay/5">
+                    <span className="text-sm text-m-text">{langLabel(lang)}</span>
                     <Switch checked={enabled} onChange={() => toggleLanguageEnabled(lang)} />
                   </label>
                 );
               })}
             </div>
             <div className="mt-4 flex justify-end">
-              <button onClick={() => setExtFilterOpen(false)} className="rounded-full px-4 py-1.5 text-sm font-medium text-[#4FD8EB]">
+              <button onClick={() => setExtFilterOpen(false)} className="rounded-full px-4 py-1.5 text-sm font-medium text-m-primary">
                 {t("confirm")}
               </button>
             </div>
@@ -1214,12 +1217,12 @@ function BrowseTabsView() {
       {/* Installed Extension Details Modal */}
       {selectedExt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setSelectedExt(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-[#202626] p-6 shadow-2xl">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-m-high p-6 shadow-2xl">
             <div className="flex items-center gap-3">
-              <img src={selectedExt.iconUrl} alt="" className="size-12 rounded-xl bg-[#111414]" />
+              <img src={selectedExt.iconUrl} alt="" className="size-12 rounded-xl bg-m-bg" />
               <div className="min-w-0 flex-1">
-                <h3 className="truncate text-base font-semibold text-[#E1E3E3]">{selectedExt.name}</h3>
-                <p className="truncate text-xs text-[#899391]">
+                <h3 className="truncate text-base font-semibold text-m-text">{selectedExt.name}</h3>
+                <p className="truncate text-xs text-m-muted">
                   {selectedExt.pkgName} · {selectedExt.versionName}
                 </p>
               </div>
@@ -1227,7 +1230,7 @@ function BrowseTabsView() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setSelectedExt(null)}
-                className="rounded-full px-4 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-white/5"
+                className="rounded-full px-4 py-2 text-sm font-medium text-m-primary hover:bg-m-overlay/5"
               >
                 {t("cancel")}
               </button>
@@ -1238,7 +1241,7 @@ function BrowseTabsView() {
                   void uninstallExtension(pkg);
                 }}
                 disabled={!!extensionOps[selectedExt.pkgName]}
-                className="rounded-full bg-[#F28B82] px-4 py-2 text-sm font-semibold text-[#111414] disabled:opacity-50"
+                className="rounded-full bg-m-error px-4 py-2 text-sm font-semibold text-m-bg disabled:opacity-50"
               >
                 {t("uninstall")}
               </button>
@@ -1263,20 +1266,20 @@ function SourceRow({
 }) {
   const t = useT();
   return (
-    <div className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-[#1A1F1F]">
+    <div className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-m-surface">
       <button onClick={() => onOpen("popular")} className="flex min-w-0 flex-1 items-center gap-3.5 text-start">
         <SourceBadge src={source} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-[#E1E3E3]">
+          <p className="truncate text-sm font-medium text-m-text">
             {source.isLocal ? t("localSource") : source.name}
           </p>
-          <p className="text-xs text-[#899391]">{langLabel(source.lang)}</p>
+          <p className="text-xs text-m-muted">{langLabel(source.lang)}</p>
         </div>
       </button>
       {!source.isLocal && (
         <button
           onClick={() => onOpen("latest")}
-          className="rounded-full px-3 py-1.5 text-xs font-semibold text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+          className="rounded-full px-3 py-1.5 text-xs font-semibold text-m-primary hover:bg-m-primary/15"
         >
           {t("latest")}
         </button>
@@ -1284,8 +1287,8 @@ function SourceRow({
       <button
         onClick={onTogglePin}
         title={t("pinned")}
-        className={`rounded-full p-2 transition hover:bg-white/5 ${
-          pinned ? "text-[#4FD8EB]" : "text-[#899391]"
+        className={`rounded-full p-2 transition hover:bg-m-overlay/5 ${
+          pinned ? "text-m-primary" : "text-m-muted"
         }`}
       >
         <Pin className={`size-4 ${pinned ? "fill-current" : ""}`} />

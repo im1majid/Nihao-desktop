@@ -17,14 +17,14 @@ export default function Switch({ checked, onChange, ariaLabel }: SwitchProps) {
         onChange(!checked);
       }}
       className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors ${
-        checked ? "border-[#4FD8EB] bg-[#4FD8EB]" : "border-[#899391] bg-[#283131]"
+        checked ? "border-m-primary bg-m-primary" : "border-m-muted bg-m-highest"
       }`}
     >
       <span
         className={`pointer-events-none inline-block rounded-full transition-all ${
           checked
-            ? "size-5 translate-x-5.5 bg-[#00363D] rtl:-translate-x-5.5"
-            : "size-3.5 translate-x-1 bg-[#899391] rtl:-translate-x-1"
+            ? "size-5 translate-x-5.5 bg-m-on-primary rtl:-translate-x-5.5"
+            : "size-3.5 translate-x-1 bg-m-muted rtl:-translate-x-1"
         }`}
       />
     </button>

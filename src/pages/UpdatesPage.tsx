@@ -75,21 +75,21 @@ export default function UpdatesPage() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-[#111414]">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 px-6">
-        <h1 className="text-xl font-semibold text-[#E1E3E3]">{t("updates")}</h1>
+    <div className="flex h-full flex-col bg-m-bg">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-m-overlay/5 px-6">
+        <h1 className="text-xl font-semibold text-m-text">{t("updates")}</h1>
         <div className="ms-auto flex items-center gap-1">
           <button
             onClick={downloadAll}
             disabled={updates.length === 0}
-            className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5 disabled:opacity-40"
+            className="rounded-full p-2 text-m-text hover:bg-m-overlay/5 disabled:opacity-40"
             title={t("downloadAll")}
           >
             <Download className="size-5" />
           </button>
           <button
             onClick={() => setGrouped((v) => !v)}
-            className={`rounded-full p-2 hover:bg-white/5 ${grouped ? "text-[#4FD8EB]" : "text-[#899391]"}`}
+            className={`rounded-full p-2 hover:bg-m-overlay/5 ${grouped ? "text-m-primary" : "text-m-muted"}`}
             title={t("groupByDate")}
           >
             <Calendar className="size-5" />
@@ -97,30 +97,30 @@ export default function UpdatesPage() {
           <button
             onClick={() => void refreshLibrary()}
             disabled={refreshing}
-            className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5 disabled:opacity-50"
+            className="rounded-full p-2 text-m-text hover:bg-m-overlay/5 disabled:opacity-50"
             title={t("refreshLibrary")}
           >
-            <RefreshCw className={`size-5 ${refreshing ? "animate-spin text-[#4FD8EB]" : ""}`} />
+            <RefreshCw className={`size-5 ${refreshing ? "animate-spin text-m-primary" : ""}`} />
           </button>
         </div>
       </header>
 
-      <div className="border-b border-white/5 bg-[#1A1F1F]/60 px-6 py-2 text-xs text-[#899391]">
-        {t("lastUpdatedPrefix")} <span className="text-[#E1E3E3]">{relativeTime(lastLibraryUpdate, language, t)}</span>
+      <div className="border-b border-m-overlay/5 bg-m-surface/60 px-6 py-2 text-xs text-m-muted">
+        {t("lastUpdatedPrefix")} <span className="text-m-text">{relativeTime(lastLibraryUpdate, language, t)}</span>
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {updates.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-            <p className="text-3xl text-[#899391]">(・_・)</p>
-            <p className="text-sm text-[#899391]">{t("noUpdates")}</p>
+            <p className="text-3xl text-m-muted">(・_・)</p>
+            <p className="text-sm text-m-muted">{t("noUpdates")}</p>
           </div>
         ) : (
           <div className="pb-6">
             {groups.map((g, gi) => (
               <section key={g.label || gi}>
                 {g.label && (
-                  <h2 className="sticky top-0 z-10 bg-[#111414]/95 px-6 py-2.5 text-xs font-semibold text-[#899391] backdrop-blur">
+                  <h2 className="sticky top-0 z-10 bg-m-bg/95 px-6 py-2.5 text-xs font-semibold text-m-muted backdrop-blur">
                     {g.label}
                   </h2>
                 )}
@@ -130,7 +130,7 @@ export default function UpdatesPage() {
                     return (
                       <li
                         key={u.chapterId}
-                        className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-[#1A1F1F]"
+                        className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-m-surface"
                       >
                         <button
                           onClick={() => void openManga(u.mangaId)}
@@ -140,12 +140,12 @@ export default function UpdatesPage() {
                             src={getCoverUrl(u.mangaId)}
                             alt={u.mangaTitle}
                             loading="lazy"
-                            className="size-11 shrink-0 rounded-lg bg-[#202626] object-cover"
+                            className="size-11 shrink-0 rounded-lg bg-m-high object-cover"
                             onError={(e) => (e.currentTarget.style.visibility = "hidden")}
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-[#E1E3E3]">{u.mangaTitle}</p>
-                            <p className="truncate text-xs text-[#899391]">{u.chapterName}</p>
+                            <p className="truncate text-sm font-medium text-m-text">{u.mangaTitle}</p>
+                            <p className="truncate text-xs text-m-muted">{u.chapterName}</p>
                           </div>
                         </button>
                         <button
@@ -156,8 +156,8 @@ export default function UpdatesPage() {
                           title={t("downloadQueue")}
                           className={`flex size-8 shrink-0 items-center justify-center rounded-full border transition ${
                             queued
-                              ? "border-[#4FD8EB] bg-[#18544E] text-[#4FD8EB]"
-                              : "border-[#4FD8EB]/50 text-[#4FD8EB] hover:bg-[#4FD8EB]/15"
+                              ? "border-m-primary bg-m-pill text-m-primary"
+                              : "border-m-primary/50 text-m-primary hover:bg-m-primary/15"
                           }`}
                         >
                           {queued ? <Check className="size-4" /> : <Download className="size-4" />}

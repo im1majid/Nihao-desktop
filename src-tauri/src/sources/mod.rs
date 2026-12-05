@@ -1,6 +1,7 @@
 pub mod local;
 pub mod mangadex;
 pub mod suwayomi;
+pub mod suwayomi_track;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{RemoteMangaItem, SourceInfo};
@@ -18,6 +19,8 @@ pub struct ScannedChapter {
     pub chapter_number: f64,
     pub date_upload: Option<i64>,
     pub order: i64,
+    pub scanlator: Option<String>,
+    pub downloaded: bool,
 }
 
 #[derive(Debug, Clone)]

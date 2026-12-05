@@ -54,35 +54,35 @@ export default function HistoryPage() {
     ts ? new Date(ts * 1000).toLocaleTimeString(language, { hour: "numeric", minute: "2-digit" }) : "";
 
   return (
-    <div className="flex h-full flex-col bg-[#111414]">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 px-6">
+    <div className="flex h-full flex-col bg-m-bg">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-m-overlay/5 px-6">
         {searchOpen ? (
-          <div className="flex flex-1 items-center gap-2 rounded-full bg-[#202626] px-4 py-1.5">
-            <Search className="size-4 text-[#899391]" />
+          <div className="flex flex-1 items-center gap-2 rounded-full bg-m-high px-4 py-1.5">
+            <Search className="size-4 text-m-muted" />
             <input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("search")}
-              className="flex-1 bg-transparent text-sm text-[#E1E3E3] outline-none select-text placeholder:text-[#899391]"
+              className="flex-1 bg-transparent text-sm text-m-text outline-none select-text placeholder:text-m-muted"
             />
             <button
               onClick={() => {
                 setQuery("");
                 setSearchOpen(false);
               }}
-              className="rounded-full p-1 text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
+              className="rounded-full p-1 text-m-muted hover:bg-m-overlay/5 hover:text-m-text"
             >
               <X className="size-4" />
             </button>
           </div>
         ) : (
           <>
-            <h1 className="text-xl font-semibold text-[#E1E3E3]">{t("history")}</h1>
+            <h1 className="text-xl font-semibold text-m-text">{t("history")}</h1>
             <div className="ms-auto flex items-center gap-1">
               <button
                 onClick={() => setSearchOpen(true)}
-                className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5"
+                className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                 title={t("search")}
               >
                 <Search className="size-5" />
@@ -90,7 +90,7 @@ export default function HistoryPage() {
               <button
                 onClick={() => setConfirmClear(true)}
                 disabled={history.length === 0}
-                className="rounded-full p-2 text-[#E1E3E3] hover:bg-white/5 disabled:opacity-40"
+                className="rounded-full p-2 text-m-text hover:bg-m-overlay/5 disabled:opacity-40"
                 title={t("clearHistory")}
               >
                 <Trash2 className="size-5" />
@@ -103,21 +103,21 @@ export default function HistoryPage() {
       <div className="flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-            <p className="text-3xl text-[#899391]">(╯︵╰,)</p>
-            <p className="text-sm text-[#899391]">{query ? t("noResults") : t("noHistory")}</p>
+            <p className="text-3xl text-m-muted">(╯︵╰,)</p>
+            <p className="text-sm text-m-muted">{query ? t("noResults") : t("noHistory")}</p>
           </div>
         ) : (
           <div className="pb-6">
             {groups.map((g) => (
               <section key={g.label}>
-                <h2 className="sticky top-0 z-10 bg-[#111414]/95 px-6 py-2.5 text-xs font-semibold text-[#899391] backdrop-blur">
+                <h2 className="sticky top-0 z-10 bg-m-bg/95 px-6 py-2.5 text-xs font-semibold text-m-muted backdrop-blur">
                   {g.label}
                 </h2>
                 <ul>
                   {g.items.map((h) => (
                     <li
                       key={h.id}
-                      className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-[#1A1F1F]"
+                      className="flex items-center gap-3.5 px-6 py-2.5 transition-colors hover:bg-m-surface"
                     >
                       <button
                         onClick={() => void openManga(h.mangaId)}
@@ -127,12 +127,12 @@ export default function HistoryPage() {
                           src={getCoverUrl(h.mangaId)}
                           alt={h.mangaTitle}
                           loading="lazy"
-                          className="h-14 w-10 shrink-0 rounded-lg bg-[#202626] object-cover"
+                          className="h-14 w-10 shrink-0 rounded-lg bg-m-high object-cover"
                           onError={(e) => (e.currentTarget.style.visibility = "hidden")}
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-[#E1E3E3]">{h.mangaTitle}</p>
-                          <p className="truncate text-xs text-[#899391]">
+                          <p className="truncate text-sm font-medium text-m-text">{h.mangaTitle}</p>
+                          <p className="truncate text-xs text-m-muted">
                             {h.chapterNumber >= 0 ? `Ch. ${h.chapterNumber}` : h.chapterName}
                             {h.readAt ? ` - ${fmtTime(h.readAt)}` : ""}
                           </p>
@@ -142,7 +142,7 @@ export default function HistoryPage() {
                         <button
                           onClick={() => void toggleFavorite(h.mangaId)}
                           title={t("addToLibrary")}
-                          className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#4FD8EB]"
+                          className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-primary"
                         >
                           <Heart className="size-4" />
                         </button>
@@ -150,7 +150,7 @@ export default function HistoryPage() {
                       <button
                         onClick={() => void deleteHistoryEntry(h.id)}
                         title={t("delete")}
-                        className="rounded-full p-2 text-[#899391] hover:bg-white/5 hover:text-[#F28B82]"
+                        className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-error"
                       >
                         <Trash2 className="size-4" />
                       </button>
@@ -165,13 +165,13 @@ export default function HistoryPage() {
 
       {confirmClear && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#202626] p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-[#E1E3E3]">{t("clearHistory")}</h3>
-            <p className="mt-2 text-sm text-[#899391]">{t("clearHistoryConfirm")}</p>
+          <div className="w-full max-w-sm rounded-2xl bg-m-high p-6 shadow-2xl">
+            <h3 className="text-base font-semibold text-m-text">{t("clearHistory")}</h3>
+            <p className="mt-2 text-sm text-m-muted">{t("clearHistoryConfirm")}</p>
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setConfirmClear(false)}
-                className="rounded-full px-4 py-2 text-sm font-medium text-[#4FD8EB] hover:bg-white/5"
+                className="rounded-full px-4 py-2 text-sm font-medium text-m-primary hover:bg-m-overlay/5"
               >
                 {t("cancel")}
               </button>
@@ -180,7 +180,7 @@ export default function HistoryPage() {
                   setConfirmClear(false);
                   void clearHistory();
                 }}
-                className="rounded-full bg-[#F28B82] px-4 py-2 text-sm font-semibold text-[#111414] hover:opacity-90"
+                className="rounded-full bg-m-error px-4 py-2 text-sm font-semibold text-m-bg hover:opacity-90"
               >
                 {t("confirm")}
               </button>

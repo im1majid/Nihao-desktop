@@ -175,6 +175,8 @@ fn list_chapters(dir: &Path) -> AppResult<Vec<ScannedChapter>> {
             date_upload: mtime_secs(&path),
             order: i as i64,
             name,
+            scanlator: None,
+            downloaded: true,
         })
         .collect())
 }

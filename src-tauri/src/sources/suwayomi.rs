@@ -97,7 +97,7 @@ impl SuwayomiBridge {
         &self.base
     }
 
-    fn abs(&self, p: &str) -> String {
+    pub(crate) fn abs(&self, p: &str) -> String {
         if p.starts_with("http") {
             p.to_string()
         } else {
@@ -105,7 +105,7 @@ impl SuwayomiBridge {
         }
     }
 
-    async fn graphql(&self, query: &str, variables: Value, timeout: Duration) -> AppResult<Value> {
+    pub(crate) async fn graphql(&self, query: &str, variables: Value, timeout: Duration) -> AppResult<Value> {
         let resp = self
             .http
             .post(format!("{}/api/graphql", self.base))
@@ -409,7 +409,7 @@ impl SuwayomiBridge {
         let id: i64 = safe_segment(manga_id)?.parse().map_err(|_| AppError::InvalidInput("bad manga id".into()))?;
         let q = "mutation($mangaId: Int!) {
             fetchChapters(input: { mangaId: $mangaId }) {
-                chapters { id name chapterNumber uploadDate sourceOrder }
+                chapters { id name chapterNumber uploadDate sourceOrder scanlator isDownloaded }
             }
         }";
         let d = match self.graphql(q, json!({ "mangaId": id }), LONG).await {
@@ -440,6 +440,8 @@ impl SuwayomiBridge {
                     chapter_number: c["chapterNumber"].as_f64().unwrap_or(-1.0),
                     date_upload: upload,
                     order: i as i64,
+                    scanlator: c["scanlator"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from),
+                    downloaded: c["isDownloaded"].as_bool().unwrap_or(false),
                 })
             })
             .collect())

@@ -13,6 +13,23 @@
   --error: #F28B82;
   --on-surface: #E1E3E3;
   --on-surface-muted: #899391;
+  --overlay: #FFFFFF;
+}
+
+/* Colours follow the selected Mihon theme (see src/theme/applyTheme.ts). */
+@theme inline {
+  --color-m-bg: var(--bg);
+  --color-m-surface: var(--surface);
+  --color-m-high: var(--surface-high);
+  --color-m-highest: var(--surface-highest);
+  --color-m-primary: var(--primary);
+  --color-m-primary-alt: var(--primary-alt);
+  --color-m-on-primary: var(--on-primary);
+  --color-m-pill: var(--pill-bg);
+  --color-m-error: var(--error);
+  --color-m-text: var(--on-surface);
+  --color-m-muted: var(--on-surface-muted);
+  --color-m-overlay: var(--overlay);
 }
 
 html,
@@ -36,11 +53,11 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #283131;
+  background: var(--surface-highest);
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3A4646;
+  background: var(--on-surface-muted);
 }
 ::-webkit-scrollbar-track {
   background: transparent;

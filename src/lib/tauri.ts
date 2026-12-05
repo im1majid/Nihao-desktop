@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   Category,
   Chapter,
@@ -9,6 +9,12 @@ import type {
   GlobalSearchResult,
   HistoryEntry,
   LibraryStats,
+  LibraryUpdateResult,
+  MangaTracking,
+  TrackPatch,
+  TrackRecord,
+  TrackSearchResult,
+  Tracker,
   MangaDetail,
   MangaWithCounts,
   Page,
@@ -40,6 +46,16 @@ export async function pickLocalFolder(): Promise<string | null> {
   return typeof r === "string" ? r : null;
 }
 
+export async function pickSavePath(defaultPath: string, ext: string): Promise<string | null> {
+  const r = await save({ defaultPath, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  return typeof r === "string" ? r : null;
+}
+
+export async function pickOpenFile(ext: string): Promise<string | null> {
+  const r = await open({ multiple: false, directory: false, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  return typeof r === "string" ? r : null;
+}
+
 export const api = {
   // Library & Categories
   getLibrary: (categoryId?: number, search?: string, favoritesOnly = true) =>
@@ -53,7 +69,13 @@ export const api = {
   renameCategory: (categoryId: number, name: string) => call<void>("rename_category", { categoryId, name }),
   setMangaCategories: (mangaId: number, categoryIds: number[]) =>
     call<void>("set_manga_categories", { mangaId, categoryIds }),
-  refreshLibrary: () => call<number>("refresh_library"),
+  refreshLibrary: (skip?: string[]) => call<LibraryUpdateResult>("refresh_library", { skip }),
+  refreshManga: (mangaId: number) => call<MangaDetail>("refresh_manga", { mangaId }),
+  getMangaWebUrl: (mangaId: number) => call<string | null>("get_manga_web_url", { mangaId }),
+  setMangaNotes: (mangaId: number, notes: string) => call<void>("set_manga_notes", { mangaId, notes }),
+  clearDatabase: () => call<number>("clear_database"),
+  exportBackup: () => call<string>("export_backup"),
+  importBackup: (json: string) => call<number>("import_backup", { json }),
   getLastLibraryUpdate: () => call<number | null>("get_last_library_update"),
   getLibraryStats: () => call<LibraryStats>("get_library_stats"),
   clearImageCache: () => call<void>("clear_image_cache"),
@@ -68,9 +90,39 @@ export const api = {
   getChapters: (mangaId: number) => call<Chapter[]>("get_chapters", { mangaId }),
   getChapterPages: (chapterId: number) => call<Page[]>("get_chapter_pages", { chapterId }),
   updateProgress: (chapterId: number, page: number, durationSecs?: number, incognito?: boolean) =>
-    call<void>("update_progress", { chapterId, page, durationSecs, incognito }),
+    call<boolean>("update_progress", { chapterId, page, durationSecs, incognito }),
   toggleChapterBookmark: (chapterId: number) => call<boolean>("toggle_chapter_bookmark", { chapterId }),
   markChapterRead: (chapterId: number, read: boolean) => call<void>("mark_chapter_read", { chapterId, read }),
+  setChaptersRead: (chapterIds: number[], read: boolean, deleteDownloaded = false) =>
+    call<void>("set_chapters_read", { chapterIds, read, deleteDownloaded }),
+  setChaptersBookmark: (chapterIds: number[], bookmark: boolean) =>
+    call<void>("set_chapters_bookmark", { chapterIds, bookmark }),
+  downloadChapters: (chapterIds: number[]) => call<number>("download_chapters", { chapterIds }),
+  deleteDownloadedChapters: (chapterIds: number[]) => call<void>("delete_downloaded_chapters", { chapterIds }),
+  refreshDownloadState: (mangaId: number) => call<void>("refresh_download_state", { mangaId }),
+
+  // Tracking (Suwayomi trackers)
+  getTrackers: () => call<Tracker[]>("get_trackers"),
+  trackerLoginOAuth: (trackerId: number) => call<boolean>("tracker_login_oauth", { trackerId }),
+  trackerLoginCallback: (trackerId: number, callbackUrl: string) =>
+    call<boolean>("tracker_login_callback", { trackerId, callbackUrl }),
+  trackerLoginCredentials: (trackerId: number, username: string, password: string) =>
+    call<boolean>("tracker_login_credentials", { trackerId, username, password }),
+  trackerLogout: (trackerId: number) => call<void>("tracker_logout", { trackerId }),
+  getMangaTracking: (mangaId: number) => call<MangaTracking>("get_manga_tracking", { mangaId }),
+  searchTracker: (trackerId: number, query: string) =>
+    call<TrackSearchResult[]>("search_tracker", { trackerId, query }),
+  bindTrack: (mangaId: number, trackerId: number, remoteId: string, isPrivate = false) =>
+    call<TrackRecord>("bind_track", { mangaId, trackerId, remoteId, private: isPrivate }),
+  updateTrack: (recordId: number, patch: TrackPatch) => call<void>("update_track", { recordId, patch }),
+  unbindTrack: (recordId: number, deleteRemote = false) => call<void>("unbind_track", { recordId, deleteRemote }),
+  syncTracking: (mangaId: number) => call<number>("sync_tracking", { mangaId }),
+
+  // System
+  openUrl: (url: string) => call<void>("open_url", { url }),
+  writeTextFile: (path: string, contents: string) => call<void>("write_text_file", { path, contents }),
+  readTextFile: (path: string) => call<string>("read_text_file", { path }),
+  setSecureScreen: (enabled: boolean) => call<void>("set_secure_screen", { enabled }),
 
   // Sources, Extensions & Suwayomi
   getSources: () => call<SourceInfo[]>("get_sources"),

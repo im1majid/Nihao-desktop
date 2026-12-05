@@ -62,20 +62,20 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`flex shrink-0 flex-col border-e border-white/5 bg-[#1A1F1F] transition-[width] duration-200 ${
+      className={`flex shrink-0 flex-col border-e border-m-overlay/5 bg-m-surface transition-[width] duration-200 ${
         sidebarCollapsed ? "w-[84px]" : "w-56"
       }`}
     >
       <div className={`flex h-14 items-center px-3 ${sidebarCollapsed ? "justify-center" : "justify-between px-4"}`}>
         {!sidebarCollapsed && (
           <div className="flex items-center gap-2.5">
-            <MihonLogo className="size-6 text-[#4FD8EB]" />
-            <span className="text-base font-semibold tracking-tight text-[#E1E3E3]">Mihon</span>
+            <MihonLogo className="size-6 text-m-primary" />
+            <span className="text-base font-semibold tracking-tight text-m-text">Mihon</span>
           </div>
         )}
         <button
           onClick={toggleSidebar}
-          className="rounded-full p-2 text-[#899391] transition hover:bg-white/5 hover:text-[#E1E3E3]"
+          className="rounded-full p-2 text-m-muted transition hover:bg-m-overlay/5 hover:text-m-text"
           aria-label="Toggle navigation rail"
         >
           {sidebarCollapsed ? (
@@ -98,9 +98,9 @@ export default function Sidebar() {
                 sidebarCollapsed ? "flex-col gap-1 py-1.5" : "gap-3 rounded-full px-3.5 py-2.5"
               } ${
                 !sidebarCollapsed && active
-                  ? "bg-[#18544E] text-[#4FD8EB]"
+                  ? "bg-m-pill text-m-primary"
                   : !sidebarCollapsed
-                    ? "text-[#899391] hover:bg-white/5 hover:text-[#E1E3E3]"
+                    ? "text-m-muted hover:bg-m-overlay/5 hover:text-m-text"
                     : ""
               }`}
             >
@@ -109,20 +109,20 @@ export default function Sidebar() {
                   sidebarCollapsed ? "h-8 w-14" : ""
                 } ${
                   sidebarCollapsed && active
-                    ? "bg-[#18544E] text-[#4FD8EB]"
+                    ? "bg-m-pill text-m-primary"
                     : sidebarCollapsed
-                      ? "text-[#899391] group-hover:bg-white/5 group-hover:text-[#E1E3E3]"
+                      ? "text-m-muted group-hover:bg-m-overlay/5 group-hover:text-m-text"
                       : ""
                 }`}
               >
                 <Icon className="size-5 shrink-0" />
                 {tab === "more" && (incognitoMode || downloadedOnly) && (
-                  <span className="absolute end-1 top-1 size-2 rounded-full bg-[#4FD8EB]" />
+                  <span className="absolute end-1 top-1 size-2 rounded-full bg-m-primary" />
                 )}
               </span>
               <span
                 className={`${sidebarCollapsed ? "text-[11px]" : "text-sm"} font-medium ${
-                  active ? "text-[#E1E3E3]" : "text-[#899391] group-hover:text-[#E1E3E3]"
+                  active ? "text-m-text" : "text-m-muted group-hover:text-m-text"
                 }`}
               >
                 {t(key)}
@@ -135,16 +135,16 @@ export default function Sidebar() {
       <div className="space-y-1 p-2.5">
         <div
           title={engine.message ?? (engine.status === "ready" ? "Engine ready" : "Starting engine…")}
-          className={`flex items-center rounded-full py-1.5 text-xs text-[#899391] ${
+          className={`flex items-center rounded-full py-1.5 text-xs text-m-muted ${
             sidebarCollapsed ? "justify-center" : "gap-2.5 px-3.5"
           }`}
         >
           {engine.status === "starting" ? (
-            <Loader2 className="size-3.5 shrink-0 animate-spin text-[#4FD8EB]" />
+            <Loader2 className="size-3.5 shrink-0 animate-spin text-m-primary" />
           ) : (
             <span
               className={`size-2 shrink-0 rounded-full ${
-                engine.status === "ready" ? "bg-[#52E0C4]" : "bg-[#F28B82]"
+                engine.status === "ready" ? "bg-m-primary-alt" : "bg-m-error"
               }`}
             />
           )}
@@ -161,11 +161,11 @@ export default function Sidebar() {
         <button
           onClick={() => setLanguage(language === "en" ? "ar" : "en")}
           title="EN / AR"
-          className={`flex w-full items-center rounded-full py-2.5 text-sm text-[#899391] transition hover:bg-white/5 hover:text-[#E1E3E3] ${
+          className={`flex w-full items-center rounded-full py-2.5 text-sm text-m-muted transition hover:bg-m-overlay/5 hover:text-m-text ${
             sidebarCollapsed ? "flex-col gap-1 text-[11px]" : "gap-3 px-3.5"
           }`}
         >
-          <Languages className="size-5 shrink-0 text-[#4FD8EB]" />
+          <Languages className="size-5 shrink-0 text-m-primary" />
           <span>{language === "en" ? "العربية" : "English"}</span>
         </button>
       </div>
