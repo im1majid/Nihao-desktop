@@ -100,6 +100,12 @@ export const api = {
   downloadChapters: (chapterIds: number[]) => call<number>("download_chapters", { chapterIds }),
   deleteDownloadedChapters: (chapterIds: number[]) => call<void>("delete_downloaded_chapters", { chapterIds }),
   refreshDownloadState: (mangaId: number) => call<void>("refresh_download_state", { mangaId }),
+  getChapterWebUrl: (chapterId: number) => call<string | null>("get_chapter_web_url", { chapterId }),
+
+  // Windows
+  openReaderWindow: (mangaId: number, chapterId: number, page: number, title?: string) =>
+    call<void>("open_reader_window", { mangaId, chapterId, page, title }),
+  openWebviewWindow: (url: string, title?: string) => call<void>("open_webview_window", { url, title }),
 
   // Tracking (Suwayomi trackers)
   getTrackers: () => call<Tracker[]>("get_trackers"),

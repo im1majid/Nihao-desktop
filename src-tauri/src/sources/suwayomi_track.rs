@@ -232,4 +232,11 @@ impl SuwayomiBridge {
         let d = self.graphql(q, json!({ "id": manga_id }), SHORT).await?;
         Ok(d["manga"]["realUrl"].as_str().filter(|u| u.starts_with("http")).map(String::from))
     }
+
+    /// The chapter's page on the source's website.
+    pub async fn chapter_web_url(&self, chapter_id: i64) -> AppResult<Option<String>> {
+        let q = "query($id: Int!) { chapter(id: $id) { realUrl } }";
+        let d = self.graphql(q, json!({ "id": chapter_id }), SHORT).await?;
+        Ok(d["chapter"]["realUrl"].as_str().filter(|u| u.starts_with("http")).map(String::from))
+    }
 }

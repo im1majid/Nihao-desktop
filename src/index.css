@@ -62,3 +62,34 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Reader: the viewer scrolls without visible scrollbars, as on a phone. */
+.reader-scroll {
+  scrollbar-width: none;
+}
+.reader-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* "Animate page transitions" */
+@keyframes reader-in-left {
+  from { transform: translateX(12%); opacity: 0; }
+}
+@keyframes reader-in-right {
+  from { transform: translateX(-12%); opacity: 0; }
+}
+@keyframes reader-in-up {
+  from { transform: translateY(12%); opacity: 0; }
+}
+@keyframes reader-in-down {
+  from { transform: translateY(-12%); opacity: 0; }
+}
+.reader-in-left { animation: reader-in-left 180ms ease-out; }
+.reader-in-right { animation: reader-in-right 180ms ease-out; }
+.reader-in-up { animation: reader-in-up 180ms ease-out; }
+.reader-in-down { animation: reader-in-down 180ms ease-out; }
+
+@keyframes reader-sheet-in {
+  from { transform: translateY(40px); opacity: 0; }
+}
+.reader-sheet-in { animation: reader-sheet-in 180ms ease-out; }

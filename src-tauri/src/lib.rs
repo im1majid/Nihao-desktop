@@ -8,7 +8,7 @@ mod sources;
 mod suwayomi_process;
 
 use cache::PageCache;
-use commands::{extensions as ext_cmds, library, reader, system, tracking};
+use commands::{extensions as ext_cmds, library, reader, system, tracking, window};
 use db::{queries, Db};
 use error::{AppError, AppResult};
 use sources::SourceRegistry;
@@ -175,6 +175,12 @@ pub fn run() {
             });
             Ok(())
         })
+        // Closing the main window quits the app, pop-out reader and WebView windows included.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         // Zero-Base64 image delivery: <img src="manga://localhost/page/{chapter}/{index}">
         // (http://manga.localhost/... on Windows).
         .register_asynchronous_uri_scheme_protocol("manga", |ctx, request, responder| {
@@ -221,6 +227,9 @@ pub fn run() {
             reader::download_chapters,
             reader::delete_downloaded_chapters,
             reader::refresh_download_state,
+            reader::get_chapter_web_url,
+            window::open_reader_window,
+            window::open_webview_window,
             tracking::get_trackers,
             tracking::tracker_login_oauth,
             tracking::tracker_login_callback,

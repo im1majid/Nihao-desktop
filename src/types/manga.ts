@@ -1,5 +1,5 @@
-export type ReaderMode = "webtoon" | "rtl" | "ltr";
-export type FitMode = "width" | "height" | "original";
+/** Mihon's ReadingMode (without DEFAULT): Paged L→R, Paged R→L, Paged vertical, Long strip, Long strip with gaps. */
+export type ReaderMode = "ltr" | "rtl" | "vertical" | "webtoon" | "continuous_vertical";
 export type Language = "en" | "ar";
 export type NavTab = "library" | "updates" | "history" | "browse" | "more";
 export type BrowseTab = "sources" | "extensions" | "migrate";
@@ -83,13 +83,6 @@ export interface UpdateEntry {
   chapterName: string;
   chapterNumber: number;
   dateUpload: number | null;
-}
-
-export interface ReaderSettings {
-  mode: ReaderMode;
-  fitMode: FitMode;
-  language: Language;
-  preloadCount: number;
 }
 
 export interface SourceInfo {

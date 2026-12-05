@@ -24,7 +24,8 @@ import { DATE_FORMATS, formatAbsoluteDate, formatDate } from "../lib/format";
 import { api, pickOpenFile, pickSavePath } from "../lib/tauri";
 import { THEME_OPTIONS, themeColors, isDarkMode } from "../theme/applyTheme";
 import { useAppStore, useM, useT, type Prefs, type SettingsSection } from "../store/useAppStore";
-import type { FitMode, Language, ReaderMode, Tracker } from "../types/manga";
+import { ORIENTATIONS, READING_MODES, SCALE_TYPES, ZOOM_STARTS, type ReaderOrientation } from "../reader/settings";
+import type { Language, ReaderMode, Tracker } from "../types/manga";
 
 type Icon = ComponentType<{ className?: string }>;
 
@@ -361,12 +362,14 @@ function ReaderScreen() {
         <ListPref<ReaderMode>
           title={m("pref_viewer_type")}
           value={store.defaultMode}
-          options={[
-            { value: "ltr", label: m("left_to_right_viewer") },
-            { value: "rtl", label: m("right_to_left_viewer") },
-            { value: "webtoon", label: m("webtoon_viewer") },
-          ]}
+          options={READING_MODES.map(({ mode, label }) => ({ value: mode, label: m(label) }))}
           onChange={store.setDefaultMode}
+        />
+        <ListPref<ReaderOrientation>
+          title={m("pref_rotation_type")}
+          value={store.defaultOrientation}
+          options={ORIENTATIONS.map(({ value, label }) => ({ value, label: m(label) }))}
+          onChange={(v) => set("defaultOrientation", v)}
         />
       </Group>
       <Group title={m("pref_category_display")}>
@@ -388,16 +391,21 @@ function ReaderScreen() {
         <SwitchPref title={m("pref_skip_read_chapters")} checked={store.skipRead} onChange={(v) => set("skipRead", v)} />
       </Group>
       <Group title={m("pager_viewer")}>
-        <ListPref<FitMode>
+        <ListPref<number>
           title={m("pref_image_scale_type")}
-          value={store.defaultFit}
-          options={[
-            { value: "height", label: m("scale_type_fit_height") },
-            { value: "width", label: m("scale_type_fit_width") },
-            { value: "original", label: m("scale_type_original_size") },
-          ]}
-          onChange={store.setDefaultFit}
+          value={store.imageScaleType}
+          options={SCALE_TYPES.map((label, i) => ({ value: i + 1, label: m(label) }))}
+          onChange={(v) => set("imageScaleType", v)}
         />
+        <ListPref<number>
+          title={m("pref_zoom_start")}
+          value={store.zoomStart}
+          options={ZOOM_STARTS.map((label, i) => ({ value: i + 1, label: m(label) }))}
+          onChange={(v) => set("zoomStart", v)}
+        />
+        <SwitchPref title={m("pref_crop_borders")} checked={store.cropBorders} onChange={(v) => set("cropBorders", v)} />
+        <SwitchPref title={m("pref_landscape_zoom")} checked={store.landscapeZoom} onChange={(v) => set("landscapeZoom", v)} />
+        <SwitchPref title={m("pref_navigate_pan")} checked={store.navigateToPan} onChange={(v) => set("navigateToPan", v)} />
       </Group>
       <Group title={m("webtoon_viewer")}>
         <Row
@@ -408,12 +416,18 @@ function ReaderScreen() {
               type="range"
               min={0}
               max={25}
-              step={5}
+              step={1}
               value={store.webtoonSidePadding}
               onChange={(e) => set("webtoonSidePadding", Number(e.target.value))}
               className="w-48 accent-[var(--primary)]"
             />
           }
+        />
+        <SwitchPref title={m("pref_crop_borders")} checked={store.cropBordersWebtoon} onChange={(v) => set("cropBordersWebtoon", v)} />
+        <SwitchPref
+          title={m("pref_double_tap_zoom")}
+          checked={store.webtoonDoubleTapZoomEnabled}
+          onChange={(v) => set("webtoonDoubleTapZoomEnabled", v)}
         />
       </Group>
       <InfoPref>{t("shortcuts")}</InfoPref>

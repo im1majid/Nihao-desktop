@@ -5,6 +5,9 @@ export type { MKey, MPKey };
 
 const en = {
   trackingSynced: "Tracker progress updated",
+  openInSeparateWindow: "Open in separate window",
+  returnToMainWindow: "Return to main window",
+  alwaysOnTop: "Always on top",
   downloadQueued: "Added to download queue",
   trackingUnsupported: "Tracking is available for entries from Suwayomi sources (installed extensions). Local and MangaDex entries can't be tracked.",
   waitingForBrowser: "Finish logging in in your browser. This window updates when it's done.",
@@ -68,7 +71,7 @@ const en = {
   prevChapter: "Previous chapter",
   nextChapter: "Next chapter",
   loading: "Loading…",
-  shortcuts: "Shortcuts: ← → navigate · Space next · F fullscreen · H toggle controls · Esc close",
+  shortcuts: "Shortcuts: ← → navigate · Space next · Double-click or Ctrl+wheel zoom · drag to pan · F fullscreen · H toggle controls · Esc close",
   status0: "Unknown",
   status1: "Ongoing",
   status2: "Completed",
@@ -186,6 +189,9 @@ const en = {
 export type TKey = keyof typeof en;
 
 const ar: Record<TKey, string> = {
+  openInSeparateWindow: "فتح في نافذة منفصلة",
+  returnToMainWindow: "العودة إلى النافذة الرئيسية",
+  alwaysOnTop: "دائمًا في المقدمة",
   trackingSynced: "تم تحديث التقدم في المتتبعات",
   downloadQueued: "أضيفت إلى قائمة التنزيل",
   trackingUnsupported: "التتبع متاح للعناصر من مصادر Suwayomi (الامتدادات المثبتة). لا يمكن تتبع العناصر المحلية وعناصر MangaDex.",
@@ -250,7 +256,7 @@ const ar: Record<TKey, string> = {
   prevChapter: "الفصل السابق",
   nextChapter: "الفصل التالي",
   loading: "جارٍ التحميل…",
-  shortcuts: "الاختصارات: ← → تنقل · مسافة التالي · F ملء الشاشة · H إظهار/إخفاء · Esc إغلاق",
+  shortcuts: "الاختصارات: ← → تنقل · مسافة التالي · نقر مزدوج أو Ctrl+العجلة للتكبير · اسحب للتحريك · F ملء الشاشة · H إظهار/إخفاء · Esc إغلاق",
   status0: "غير معروف",
   status1: "مستمر",
   status2: "مكتمل",

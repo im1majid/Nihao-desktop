@@ -2,6 +2,7 @@ use crate::db::queries;
 use crate::error::{AppError, AppResult};
 use crate::models::*;
 use crate::commands::tracking::{suwayomi_chapters, suwayomi_id_of};
+use crate::sources::SUWAYOMI_PREFIX;
 use crate::AppState;
 use std::collections::HashMap;
 use tauri::State;
@@ -119,4 +120,18 @@ pub async fn refresh_download_state(state: State<'_, AppState>, manga_id: i64) -
     let Some(sid) = suwayomi_id_of(&state, manga_id)? else { return Ok(()) };
     let flags = state.sources.suwayomi_bridge().downloaded_flags(sid).await?;
     state.db.with(|c| queries::set_downloaded_flags(c, manga_id, &flags))
+}
+
+/// The chapter's page on the source's website (Mihon's reader "Open in WebView/browser" and "Share").
+#[tauri::command]
+pub async fn get_chapter_web_url(state: State<'_, AppState>, chapter_id: i64) -> AppResult<Option<String>> {
+    let (chapter, source_id) = state.db.with(|c| queries::get_chapter_context(c, chapter_id))?;
+    if source_id.starts_with(SUWAYOMI_PREFIX) {
+        let Ok(sid) = chapter.url.parse::<i64>() else { return Ok(None) };
+        return state.sources.suwayomi_bridge().chapter_web_url(sid).await;
+    }
+    Ok(match source_id.as_str() {
+        "mangadex" => Some(format!("https://mangadex.org/chapter/{}", chapter.url)),
+        _ => None,
+    })
 }

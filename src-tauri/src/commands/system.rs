@@ -43,7 +43,8 @@ pub async fn read_text_file(path: String) -> AppResult<String> {
 /// Mihon's "Secure screen": hides the window from screenshots and screen sharing.
 #[tauri::command]
 pub async fn set_secure_screen(app: tauri::AppHandle, enabled: bool) -> AppResult<()> {
-    if let Some(window) = app.get_webview_window("main") {
+    // Every app window, so the pop-out reader is covered too.
+    for window in app.webview_windows().values() {
         window
             .set_content_protected(enabled)
             .map_err(|e| AppError::Internal(e.to_string()))?;

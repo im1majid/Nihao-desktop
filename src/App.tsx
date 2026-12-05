@@ -1,7 +1,10 @@
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ui";
+import type { ReaderChanged, ReaderRequest } from "./lib/readerWindow";
 import { api } from "./lib/tauri";
 import { applyTheme } from "./theme/applyTheme";
 import Sidebar from "./components/Sidebar";
@@ -83,6 +86,37 @@ export default function App() {
     const id = setInterval(check, 60_000);
     return () => clearInterval(id);
   }, [libraryUpdateInterval, refreshLibrary]);
+
+  // The pop-out reader window reports what reading changed, and can hand its chapter back.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const offs = [
+      listen<ReaderChanged>("reader:changed", (e) => {
+        if (e.payload.tracking) useAppStore.setState((s) => ({ trackingRev: s.trackingRev + 1 }));
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const st = useAppStore.getState();
+          if (st.detail?.manga.id === e.payload.mangaId) void st.refreshDetail();
+          void st.loadLibrary();
+          void st.loadHistory();
+          void st.loadUpdates();
+        }, 400);
+      }),
+      listen<ReaderRequest>("reader:dock", async (e) => {
+        const { mangaId, chapterId, page } = e.payload;
+        await useAppStore.getState().openManga(mangaId);
+        const chapter = useAppStore.getState().detail?.chapters.find((c) => c.id === chapterId);
+        if (chapter) await useAppStore.getState().openChapter(chapter, page);
+        void getCurrentWindow()
+          .setFocus()
+          .catch(() => {});
+      }),
+    ];
+    return () => {
+      clearTimeout(timer);
+      offs.forEach((off) => void off.then((f) => f()).catch(() => {}));
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;

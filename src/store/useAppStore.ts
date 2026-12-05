@@ -2,7 +2,9 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { mpt, mt, t, type MKey, type MPKey, type TKey } from "../i18n";
 import type { ThemeMode } from "../theme/applyTheme";
+import type { FlashColor, ReaderOrientation, SeriesReaderFlags, TappingInvertMode } from "../reader/settings";
 import { api, pickLocalFolder } from "../lib/tauri";
+import { notifyMain } from "../lib/readerWindow";
 import type {
   BrowseTab,
   Category,
@@ -10,7 +12,6 @@ import type {
   DownloadItem,
   ExtensionRepo,
   ExtensionsPayload,
-  FitMode,
   GlobalSearchResult,
   HistoryEntry,
   Language,
@@ -134,6 +135,60 @@ export interface Prefs {
   readerFullscreen: boolean;
   skipRead: boolean;
   webtoonSidePadding: number;
+  // Reader (Mihon's ReaderPreferences; keys in comments)
+  /** pref_default_orientation_type_key */
+  defaultOrientation: ReaderOrientation;
+  /** Per-series reading mode and rotation, keyed by manga id (Mihon's viewer flags). */
+  readerSeries: Record<string, SeriesReaderFlags>;
+  /** pref_enable_transitions_key */
+  pageTransitions: boolean;
+  /** pref_reader_flash, _duration, _interval, _mode */
+  flashOnPageChange: boolean;
+  flashDurationMillis: number;
+  flashPageInterval: number;
+  flashColor: FlashColor;
+  /** pref_vertical_navigator: reading modes that use the vertical chapter navigator. */
+  verticalNavigator: ReaderMode[];
+  verticalNavigatorOnLeft: boolean;
+  /** pref_vertical_navigator_height, percent (65..100). */
+  verticalNavigatorHeight: number;
+  /** always_show_chapter_transition */
+  alwaysShowChapterTransition: boolean;
+  /** pref_image_scale_type_key: 1 fit screen, 2 stretch, 3 fit width, 4 fit height, 5 original, 6 smart fit. */
+  imageScaleType: number;
+  /** pref_zoom_start_key: 1 automatic, 2 left, 3 right, 4 center. */
+  zoomStart: number;
+  cropBorders: boolean;
+  cropBordersWebtoon: boolean;
+  /** landscape_zoom */
+  landscapeZoom: boolean;
+  /** navigate_pan */
+  navigateToPan: boolean;
+  dualPageSplitPaged: boolean;
+  dualPageInvertPaged: boolean;
+  dualPageSplitWebtoon: boolean;
+  dualPageInvertWebtoon: boolean;
+  dualPageRotateToFit: boolean;
+  dualPageRotateToFitInvert: boolean;
+  dualPageRotateToFitWebtoon: boolean;
+  dualPageRotateToFitInvertWebtoon: boolean;
+  /** pref_enable_double_tap_zoom_webtoon */
+  webtoonDoubleTapZoomEnabled: boolean;
+  webtoonDisableZoomOut: boolean;
+  /** reader_navigation_mode_pager / _webtoon: index into TAP_ZONES. */
+  navigationModePager: number;
+  navigationModeWebtoon: number;
+  pagerNavInverted: TappingInvertMode;
+  webtoonNavInverted: TappingInvertMode;
+  customBrightness: boolean;
+  /** custom_brightness_value, -75..100. */
+  customBrightnessValue: number;
+  colorFilter: boolean;
+  /** color_filter_value, an ARGB int. */
+  colorFilterValue: number;
+  colorFilterMode: number;
+  grayscale: boolean;
+  invertedColors: boolean;
   removeAfterMarkedRead: boolean;
   trackAfterReading: boolean;
   trackOnMarkRead: AutoTrackState;
@@ -160,6 +215,44 @@ export const DEFAULT_PREFS: Prefs = {
   readerFullscreen: false,
   skipRead: false,
   webtoonSidePadding: 0,
+  defaultOrientation: "free",
+  readerSeries: {},
+  pageTransitions: true,
+  flashOnPageChange: false,
+  flashDurationMillis: 100,
+  flashPageInterval: 1,
+  flashColor: "black",
+  verticalNavigator: [],
+  verticalNavigatorOnLeft: false,
+  verticalNavigatorHeight: 65,
+  alwaysShowChapterTransition: true,
+  imageScaleType: 1,
+  zoomStart: 1,
+  cropBorders: false,
+  cropBordersWebtoon: false,
+  landscapeZoom: true,
+  navigateToPan: true,
+  dualPageSplitPaged: false,
+  dualPageInvertPaged: false,
+  dualPageSplitWebtoon: false,
+  dualPageInvertWebtoon: false,
+  dualPageRotateToFit: false,
+  dualPageRotateToFitInvert: false,
+  dualPageRotateToFitWebtoon: false,
+  dualPageRotateToFitInvertWebtoon: false,
+  webtoonDoubleTapZoomEnabled: true,
+  webtoonDisableZoomOut: false,
+  navigationModePager: 0,
+  navigationModeWebtoon: 0,
+  pagerNavInverted: "none",
+  webtoonNavInverted: "none",
+  customBrightness: false,
+  customBrightnessValue: 0,
+  colorFilter: false,
+  colorFilterValue: 0,
+  colorFilterMode: 0,
+  grayscale: false,
+  invertedColors: false,
   removeAfterMarkedRead: false,
   trackAfterReading: true,
   trackOnMarkRead: "always",
@@ -192,14 +285,14 @@ interface ReaderState {
   chapter: Chapter;
   pages: Page[];
   page: number;
-  mode: ReaderMode;
-  fit: FitMode;
 }
 
 interface AppStore extends Prefs {
   setPref: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;
   chapterSettingsFor: (mangaId: number) => ChapterSettings;
   setChapterSettings: (mangaId: number, patch: Partial<ChapterSettings>) => void;
+  /** Sets (or, with undefined, reverts to Default) this series' reading mode / rotation. */
+  setSeriesReader: (mangaId: number, patch: SeriesReaderFlags) => void;
   confirmRequest: ConfirmRequest | null;
   /** Open page of Settings (More → Settings). */
   settingsSection: SettingsSection;
@@ -220,7 +313,6 @@ interface AppStore extends Prefs {
   // persisted settings
   language: Language;
   defaultMode: ReaderMode;
-  defaultFit: FitMode;
   sidebarCollapsed: boolean;
   downloadedOnly: boolean;
   incognitoMode: boolean;
@@ -270,7 +362,6 @@ interface AppStore extends Prefs {
   // setters
   setLanguage: (l: Language) => void;
   setDefaultMode: (m: ReaderMode) => void;
-  setDefaultFit: (f: FitMode) => void;
   toggleSidebar: () => void;
   setDownloadedOnly: (v: boolean) => void;
   setIncognitoMode: (v: boolean) => void;
@@ -337,12 +428,14 @@ interface AppStore extends Prefs {
   openRemoteManga: (sourceId: string, mangaUrl: string) => Promise<void>;
   closeManga: () => void;
   refreshDetail: () => Promise<void>;
-  openChapter: (chapter: Chapter) => Promise<void>;
-  openAdjacentChapter: (delta: 1 | -1) => Promise<boolean>;
+  /** `startPage`: a page index to open at (-1 = the last page); by default it resumes. */
+  openChapter: (chapter: Chapter, startPage?: number) => Promise<void>;
+  /** The chapter `delta` away from the open one in reading order, honouring "Skip read chapters". */
+  adjacentChapter: (delta: 1 | -1) => Chapter | null;
+  openAdjacentChapter: (delta: 1 | -1, startPage?: number) => Promise<boolean>;
   closeReader: () => Promise<void>;
   setPage: (page: number) => void;
-  setReaderMode: (m: ReaderMode) => void;
-  setReaderFit: (f: FitMode) => void;
+  setReaderBookmark: (bookmark: boolean) => void;
 }
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -405,6 +498,8 @@ export const useAppStore = create<AppStore>()(
               set((s) => ({ trackingRev: s.trackingRev + 1 }));
               get().showToast(t(get().language, "trackingSynced"));
             }
+            // From the pop-out reader, the main window's tracking views reload too.
+            notifyMain({ mangaId, tracking: true });
           })
           .catch(() => {});
 
@@ -416,6 +511,14 @@ export const useAppStore = create<AppStore>()(
         setSettingsSection: (settingsSection) => set({ settingsSection }),
         setPref: (key, value) => set({ [key]: value } as Partial<AppStore>),
         chapterSettingsFor: (mangaId) => get().chapterSettings[String(mangaId)] ?? get().chapterDefaults,
+        setSeriesReader: (mangaId, patch) =>
+          set((s) => {
+            const next = { ...(s.readerSeries[String(mangaId)] ?? {}), ...patch };
+            for (const k of Object.keys(next) as (keyof SeriesReaderFlags)[]) if (next[k] === undefined) delete next[k];
+            const readerSeries = { ...s.readerSeries, [String(mangaId)]: next };
+            if (Object.keys(next).length === 0) delete readerSeries[String(mangaId)];
+            return { readerSeries };
+          }),
         setChapterSettings: (mangaId, patch) =>
           set((s) => ({
             chapterSettings: {
@@ -480,7 +583,6 @@ export const useAppStore = create<AppStore>()(
 
         language: "en",
         defaultMode: "rtl",
-        defaultFit: "height",
         sidebarCollapsed: false,
         downloadedOnly: false,
         incognitoMode: false,
@@ -526,7 +628,6 @@ export const useAppStore = create<AppStore>()(
 
         setLanguage: (language) => set({ language }),
         setDefaultMode: (defaultMode) => set({ defaultMode }),
-        setDefaultFit: (defaultFit) => set({ defaultFit }),
         toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
         setDownloadedOnly: (downloadedOnly) => set({ downloadedOnly }),
         setIncognitoMode: (incognitoMode) => set({ incognitoMode }),
@@ -791,13 +892,20 @@ export const useAppStore = create<AppStore>()(
             if (id !== null) set({ detail: await api.getMangaDetail(id) });
           }),
 
-        openChapter: (chapter) =>
+        openChapter: (chapter, startPage) =>
           guard(async () => {
             const pages = await api.getChapterPages(chapter.id);
             if (pages.length === 0) throw new Error("This chapter has no readable pages");
-            const resume = chapter.read ? 0 : Math.min(chapter.lastPageRead, pages.length - 1);
-            const { defaultMode, defaultFit, downloadAheadCount, detail } = get();
-            set({ reader: { chapter, pages, page: resume, mode: defaultMode, fit: defaultFit } });
+            const resume =
+              startPage === undefined
+                ? chapter.read
+                  ? 0
+                  : Math.min(chapter.lastPageRead, pages.length - 1)
+                : startPage < 0
+                  ? pages.length - 1
+                  : Math.min(startPage, pages.length - 1);
+            const { downloadAheadCount, detail } = get();
+            set({ reader: { chapter, pages, page: resume } });
             // Mihon's "Download ahead": queue the next unread chapters of library entries.
             if (downloadAheadCount > 0 && detail?.manga.favorite) {
               const list = detail.chapters;
@@ -810,15 +918,18 @@ export const useAppStore = create<AppStore>()(
             }
           }),
 
-        openAdjacentChapter: async (delta) => {
+        adjacentChapter: (delta) => {
           const { reader, detail } = get();
-          if (!reader || !detail) return false;
+          if (!reader || !detail) return null;
           const list = detail.chapters;
           let i = list.findIndex((c) => c.id === reader.chapter.id) + delta;
           while (get().skipRead && list[i]?.read) i += delta;
-          const next = list[i];
+          return list[i] ?? null;
+        },
+        openAdjacentChapter: async (delta, startPage) => {
+          const next = get().adjacentChapter(delta);
           if (!next) return false;
-          await get().openChapter(next);
+          await get().openChapter(next, startPage);
           return true;
         },
 
@@ -827,9 +938,18 @@ export const useAppStore = create<AppStore>()(
           await Promise.all([get().refreshDetail(), get().loadLibrary(), get().loadHistory()]);
         },
 
-        setPage: (page) => set((s) => (s.reader ? { reader: { ...s.reader, page } } : s)),
-        setReaderMode: (mode) => set((s) => (s.reader ? { reader: { ...s.reader, mode } } : s)),
-        setReaderFit: (fit) => set((s) => (s.reader ? { reader: { ...s.reader, fit } } : s)),
+        setPage: (page) => set((s) => (s.reader && s.reader.page !== page ? { reader: { ...s.reader, page } } : s)),
+        setReaderBookmark: (bookmark) =>
+          set((s) => {
+            if (!s.reader) return s;
+            const id = s.reader.chapter.id;
+            return {
+              reader: { ...s.reader, chapter: { ...s.reader.chapter, bookmark } },
+              detail: s.detail
+                ? { ...s.detail, chapters: s.detail.chapters.map((c) => (c.id === id ? { ...c, bookmark } : c)) }
+                : s.detail,
+            };
+          }),
       };
     },
     {
@@ -838,7 +958,6 @@ export const useAppStore = create<AppStore>()(
         ...Object.fromEntries(PREF_KEYS.map((k) => [k, s[k]])),
         language: s.language,
         defaultMode: s.defaultMode,
-        defaultFit: s.defaultFit,
         sidebarCollapsed: s.sidebarCollapsed,
         downloadedOnly: s.downloadedOnly,
         incognitoMode: s.incognitoMode,
@@ -855,10 +974,16 @@ export const useAppStore = create<AppStore>()(
         enableNsfw: s.enableNsfw,
       }),
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<AppStore>;
+        const p = (persisted ?? {}) as Partial<AppStore> & { defaultFit?: string };
+        // Earlier versions kept a three-way "fit" instead of Mihon's scale type.
+        const legacyScale = p.defaultFit === "width" ? 3 : p.defaultFit === "original" ? 5 : undefined;
+        delete p.defaultFit;
         return {
           ...current,
           ...p,
+          imageScaleType: typeof p.imageScaleType === "number" ? p.imageScaleType : (legacyScale ?? current.imageScaleType),
+          verticalNavigator: Array.isArray(p.verticalNavigator) ? p.verticalNavigator : current.verticalNavigator,
+          readerSeries: p.readerSeries && typeof p.readerSeries === "object" ? p.readerSeries : {},
           pinnedSourceIds: Array.isArray(p.pinnedSourceIds) ? p.pinnedSourceIds : current.pinnedSourceIds,
           disabledSourceIds: Array.isArray(p.disabledSourceIds) ? p.disabledSourceIds : current.disabledSourceIds,
           disabledLanguages: Array.isArray(p.disabledLanguages) ? p.disabledLanguages : current.disabledLanguages,
