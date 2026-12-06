@@ -59,6 +59,45 @@ fn is_file_lock_error(msg: &str) -> bool {
     m.contains("being used by another process") || (m.contains("filesystemexception") && m.contains(".jar"))
 }
 
+/// A bytecode failure inside an extension (Suwayomi's APK→JAR conversion of an R8-minified APK,
+/// Suwayomi issue #2298) reaches us as a JVM linkage error, or as nothing but a class name such as
+/// `eu.kanade.tachiyomi.source.model.Filter$Text` (an `InstantiationError`'s message).
+fn is_broken_extension_error(msg: &str) -> bool {
+    let m = msg.trim();
+    let lower = m.to_lowercase();
+    const LINKAGE: [&str; 6] = [
+        "instantiationerror",
+        "verifyerror",
+        "abstractmethoderror",
+        "incompatibleclasschangeerror",
+        "nosuchmethoderror",
+        "nosuchfielderror",
+    ];
+    if LINKAGE.iter().any(|k| lower.contains(k)) {
+        return true;
+    }
+    let parts: Vec<&str> = m.split('.').collect();
+    parts.len() >= 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$')))
+        && parts.last().is_some_and(|s| s.starts_with(|c: char| c.is_ascii_uppercase()))
+}
+
+/// Turns raw engine errors the user cannot act on into ones they can.
+fn explain_engine_error(msg: String) -> String {
+    if is_broken_extension_error(&msg) {
+        format!(
+            "This extension failed to run in the engine ({msg}). It was likely installed from its APK, \
+             which the engine converts incorrectly. Uninstall it and install it again from Browse → Extensions."
+        )
+    } else if is_file_lock_error(&msg) {
+        format!("Windows is still holding this extension's file ({msg}). Restart Mihon Desktop, then try again.")
+    } else {
+        msg
+    }
+}
+
 async fn ensure_ok(resp: reqwest::Response) -> AppResult<reqwest::Response> {
     if resp.status().is_success() {
         return Ok(resp);
@@ -121,7 +160,7 @@ impl SuwayomiBridge {
             .and_then(|a| a.first())
             .and_then(|e| e["message"].as_str())
         {
-            return Err(AppError::Source(clean_graphql_error(err_msg)));
+            return Err(AppError::Source(explain_engine_error(clean_graphql_error(err_msg))));
         }
         Ok(v["data"].clone())
     }
@@ -185,35 +224,24 @@ impl SuwayomiBridge {
 
     /// Installs an extension.
     ///
-    /// Prefers Suwayomi's native GraphQL `updateExtension(install: true)` whenever Suwayomi already
-    /// knows the package (i.e. it came from a synced repo/store), so the server downloads and
-    /// converts the APK to its own `.jar` itself. The multipart `installExternalExtension` upload is
-    /// only used for standalone `.apk` URLs Suwayomi does not know, or as a fallback when the native
-    /// install fails. Callers must serialize calls (see `AppState::ext_lock`): overlapping installs
-    /// make Windows reject the `.jar` write with "file is being used by another process".
+    /// When Suwayomi knows the package (it came from a synced store), always uses its native
+    /// `updateExtension(install: true)`: the server then downloads the store's prebuilt `.jar`.
+    /// Never fall back to uploading the APK for such a package: Suwayomi's APK→JAR conversion emits
+    /// broken bytecode for current R8-minified keiyoushi extensions (`InstantiationError`, Suwayomi
+    /// issue #2298), and when the broken jar fails to load the server cannot delete it, which
+    /// surfaces as "file is being used by another process". The multipart `installExternalExtension`
+    /// upload is only for standalone `.apk` URLs no synced store lists. Callers must make sure the
+    /// stores are synced first and serialize calls (see `AppState::ext_lock`).
     pub async fn install_extension(&self, pkg_name: &str, apk_url: Option<&str>) -> AppResult<()> {
         let pkg = safe_segment(pkg_name)?;
         let apk = apk_url.filter(|u| u.starts_with("http"));
 
-        let native_err = if apk.is_none() || self.knows_extension(pkg).await {
-            let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { install: true } }) { extension { pkgName isInstalled } } }";
-            match self.graphql_retry_locked(q, json!({ "id": pkg })).await {
-                Ok(_) => return Ok(()),
-                Err(e) => Some(e),
+        match apk {
+            Some(apk) if !self.knows_extension(pkg).await => self.install_external_apk(pkg, apk).await,
+            _ => {
+                let q = "mutation($id: String!) { updateExtension(input: { id: $id, patch: { install: true } }) { extension { pkgName isInstalled } } }";
+                self.graphql_retry_locked(q, json!({ "id": pkg })).await.map(|_| ())
             }
-        } else {
-            None
-        };
-
-        let Some(apk) = apk else {
-            return Err(native_err.unwrap_or_else(|| AppError::Source(format!("cannot install {pkg}"))));
-        };
-        match self.install_external_apk(pkg, apk).await {
-            Ok(()) => Ok(()),
-            Err(upload_err) => match native_err {
-                Some(native) => Err(AppError::Source(format!("{native}; APK upload also failed: {upload_err}"))),
-                None => Err(upload_err),
-            },
         }
     }
 
@@ -225,10 +253,13 @@ impl SuwayomiBridge {
         Ok(())
     }
 
-    /// Whether Suwayomi has this package in its (repo-synced) extension list.
-    async fn knows_extension(&self, pkg: &str) -> bool {
+    /// Whether Suwayomi has this package in its (repo-synced) extension list. Uses the long timeout:
+    /// a cold engine can take several seconds, and a false "unknown" would send the install down
+    /// the APK-upload path.
+    pub async fn knows_extension(&self, pkg: &str) -> bool {
+        let Ok(pkg) = safe_segment(pkg) else { return false };
         let q = "query($pkg: String!) { extension(pkgName: $pkg) { pkgName } }";
-        match self.graphql(q, json!({ "pkg": pkg }), SHORT).await {
+        match self.graphql(q, json!({ "pkg": pkg }), LONG).await {
             Ok(d) => d["extension"]["pkgName"].as_str() == Some(pkg),
             Err(_) => false,
         }
@@ -314,7 +345,7 @@ impl SuwayomiBridge {
             .and_then(|a| a.first())
             .and_then(|e| e["message"].as_str())
         {
-            return Err(AppError::Source(clean_graphql_error(err_msg)));
+            return Err(AppError::Source(explain_engine_error(clean_graphql_error(err_msg))));
         }
         Ok(())
     }
@@ -575,5 +606,27 @@ impl MangaSource for SuwayomiSource {
 
     async fn get_manga_info(&self, manga_url: &str) -> AppResult<ScannedManga> {
         self.bridge.manga_info(manga_url).await
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_broken_extension_errors() {
+        assert!(is_broken_extension_error("eu.kanade.tachiyomi.source.model.Filter$Text"));
+        assert!(is_broken_extension_error("java.lang.InstantiationError: java.lang.Enum"));
+        assert!(!is_broken_extension_error("No chapters found"));
+        assert!(!is_broken_extension_error("Timed out after 15s"));
+        assert!(!is_broken_extension_error("HTTP error 403"));
+        assert!(!is_broken_extension_error("Source does not support latest"));
+    }
+
+    #[test]
+    fn explains_lock_errors() {
+        let raw = r"C:\x\extensions\tachiyomi-ar.manga3asq-v1.6.67.jar: The process cannot access the file because it is being used by another process".to_string();
+        let out = explain_engine_error(raw);
+        assert!(out.contains("Restart Mihon Desktop"));
+        assert!(is_file_lock_error(&out));
     }
 }

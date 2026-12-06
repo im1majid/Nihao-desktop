@@ -30,11 +30,19 @@ async fn search_with_timeout(
 /// Re-sends the saved store URLs to Suwayomi. Holds the extension lock so a repo sync never
 /// overlaps an install/uninstall/update.
 async fn sync_repos(state: &AppState) {
-    if let Ok(all) = state.db.with(|c| queries::get_extension_repos(c)) {
-        let urls: Vec<String> = all.into_iter().map(|r| r.index_url).collect();
-        let _guard = state.ext_lock.lock().await;
-        let _ = state.sources.suwayomi_bridge().sync_extension_repos(&urls).await;
-    }
+    let _guard = state.ext_lock.lock().await;
+    let _ = sync_repos_locked(state).await;
+}
+
+/// Same as `sync_repos`, for callers that already hold `ext_lock`.
+async fn sync_repos_locked(state: &AppState) -> AppResult<()> {
+    let urls: Vec<String> = state
+        .db
+        .with(|c| queries::get_extension_repos(c))?
+        .into_iter()
+        .map(|r| r.index_url)
+        .collect();
+    state.sources.suwayomi_bridge().sync_extension_repos(&urls).await
 }
 
 #[tauri::command]
@@ -84,7 +92,18 @@ pub async fn fetch_extensions(state: State<'_, AppState>) -> AppResult<Extension
         }
     }
 
-    let suwayomi_exts = state.sources.suwayomi_bridge().list_extensions().await;
+    let bridge = state.sources.suwayomi_bridge();
+    let mut suwayomi_exts = bridge.list_extensions().await;
+    // The engine knows none of the stores' packages: the stores were never synced to it (e.g. a
+    // store added while the engine was still downloading or starting on first run). Sync now, or
+    // installs would have to fall back to the APK upload, which produces broken extensions.
+    if let Ok(list) = &suwayomi_exts {
+        let known: HashSet<&str> = list.iter().map(|e| e.pkg_name.as_str()).collect();
+        if !by_pkg.is_empty() && by_pkg.keys().all(|k| !known.contains(k.as_str())) {
+            sync_repos(&state).await;
+            suwayomi_exts = bridge.list_extensions().await;
+        }
+    }
     let suwayomi_connected = suwayomi_exts.is_ok();
     if let Ok(list) = suwayomi_exts {
         for se in list {
@@ -147,11 +166,13 @@ pub async fn install_extension(
     // Serialize every extension file operation: Suwayomi writing two `.jar`s at once (or one
     // while another request deletes it) fails on Windows with a sharing violation.
     let _guard = state.ext_lock.lock().await;
-    state
-        .sources
-        .suwayomi_bridge()
-        .install_extension(&pkg_name, apk_url.as_deref())
-        .await
+    let bridge = state.sources.suwayomi_bridge();
+    // A store package the engine does not know yet means the stores are not synced to it: sync
+    // first so the engine installs the store's prebuilt `.jar` instead of converting the APK.
+    if !bridge.knows_extension(&pkg_name).await {
+        let _ = sync_repos_locked(&state).await;
+    }
+    bridge.install_extension(&pkg_name, apk_url.as_deref()).await
 }
 
 #[tauri::command]
