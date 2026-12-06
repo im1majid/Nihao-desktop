@@ -2,7 +2,7 @@
 // viewer, with mouse zoom (double-click / Ctrl+wheel, anchored at the cursor) and drag panning.
 // The same component runs in the main window and in the pop-out reader window.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MODE_ICONS, ORIENTATION_ICONS, OrientationSheet, ReaderSettingsSheet, ReadingModeSheet } from "../components/reader/ReaderSheets";
 import ReaderAppBars, { type ChapterNavigatorType } from "../components/reader/ReaderAppBars";
 import PageView from "../components/reader/PageView";
@@ -11,7 +11,9 @@ import { api, getPageUrl } from "../lib/tauri";
 import type { ProcessOptions } from "../reader/imageProcessing";
 import { COLOR_FILTER_MODES, READING_MODES, argb, isWebtoon, rotationOf, tapAction, type NavAction } from "../reader/settings";
 import { useAppStore, useM, useT } from "../store/useAppStore";
-import type { Chapter, ReaderMode } from "../types/manga";
+import type { Chapter, Page, ReaderMode } from "../types/manga";
+import { chapterGap } from "../lib/chapters";
+import { CheckCircle2, Info, TriangleAlert } from "lucide-react";
 
 const BACKGROUND: Record<string, string> = {
   white: "bg-white",
@@ -51,34 +53,79 @@ function fitSize(w: number, h: number, W: number, H: number, scaleType: number) 
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
 }
 
-/** ChapterTransition: what was finished and what comes next (or that nothing does). */
-function ChapterTransition({ kind, current, other }: { kind: "next" | "prev"; current: Chapter; other: Chapter | null }) {
-  const { m } = useM();
-  const line = (label: string, ch: Chapter) => (
+/**
+ * Mihon's ChapterTransition: what was finished and what comes next (or what came before and
+ * the current chapter), a warning when chapters are skipped, or that there is none.
+ */
+function ChapterTransition({
+  kind,
+  current,
+  other,
+  light,
+}: {
+  kind: "next" | "prev";
+  current: Chapter;
+  other: Chapter | null;
+  /** The reader background is white: dark text. */
+  light: boolean;
+}) {
+  const { m, mp } = useM();
+  const text = light ? "text-zinc-900" : "text-zinc-100";
+  const border = light ? "border-black/20" : "border-white/25";
+  const topLabel = m(kind === "next" ? "transition_finished" : "transition_previous");
+  const bottomLabel = m(kind === "next" ? "transition_next" : "transition_current");
+  const top = kind === "next" ? current : other;
+  const bottom = kind === "next" ? other : current;
+  const gap = kind === "next" ? chapterGap(other, current) : chapterGap(current, other);
+  const fallback = m(kind === "next" ? "transition_no_next" : "transition_no_previous");
+
+  const chapterText = (label: string, ch: Chapter) => (
     <div>
-      <p className="text-sm font-semibold text-zinc-400">{label}</p>
-      <p className="text-lg text-zinc-100">{ch.name}</p>
-      {ch.scanlator && <p className="text-xs text-zinc-500">{ch.scanlator}</p>}
+      <p className="pb-1 text-base font-medium">{label}</p>
+      <p className="line-clamp-5 text-xl leading-snug">
+        {ch.downloaded && <CheckCircle2 className="me-1.5 inline size-5 -translate-y-px align-middle" aria-label={m("label_downloaded")} />}
+        {ch.name}
+      </p>
+      {ch.scanlator && <p className="line-clamp-2 pt-0.5 text-xs opacity-[.78]">{ch.scanlator}</p>}
     </div>
   );
+  const card = (icon: ReactNode, body: string) => (
+    <div className={`flex items-center gap-4 self-center rounded-xl border px-4 py-3 text-sm ${border}`}>
+      {icon}
+      <span>{body}</span>
+    </div>
+  );
+  const none = card(<Info className="size-6 shrink-0 text-m-primary" />, fallback);
+
   return (
-    <div className="flex h-full w-full items-center justify-center p-8">
-      <div className="flex max-w-md flex-col gap-6 rounded-3xl bg-black/60 p-8">
-        {kind === "next" ? (
+    <div className={`flex h-full w-full items-center justify-center px-6 py-12 ${text}`} dir="auto">
+      <div className="flex w-full max-w-[460px] flex-col">
+        {top ? chapterText(topLabel, top) : none}
+        {bottom ? (
           <>
-            {line(m("transition_finished"), current)}
-            {other ? line(m("transition_next"), other) : <p className="text-zinc-300">{m("transition_no_next")}</p>}
+            {gap > 0 && (
+              <div className="mt-6 flex justify-center">
+                {card(<TriangleAlert className="size-6 shrink-0 text-m-error" />, mp("missing_chapters_warning", gap, gap))}
+              </div>
+            )}
+            <div className="mt-6">{chapterText(bottomLabel, bottom)}</div>
           </>
         ) : (
-          <>
-            {line(m("transition_current"), current)}
-            {other ? line(m("transition_previous"), other) : <p className="text-zinc-300">{m("transition_no_previous")}</p>}
-          </>
+          <div className="mt-6 flex justify-center">{none}</div>
         )}
       </div>
     </div>
   );
 }
+
+/** A chapter mounted in the long strip, with its page list. */
+interface StripSegment {
+  chapter: Chapter;
+  pages: Page[];
+}
+
+/** Preload the next chapter within this many pages of the end (Mihon: 5). */
+const PRELOAD_NEXT_WITHIN = 5;
 
 function Reader({ popout }: { popout: boolean }) {
   const { m } = useM();
@@ -86,8 +133,18 @@ function Reader({ popout }: { popout: boolean }) {
   const reader = useAppStore((s) => s.reader)!;
   const detail = useAppStore((s) => s.detail);
   const prefs = useAppStore();
-  const { setPage, closeReader, openAdjacentChapter, adjacentChapter, onChapterFinished, setSeriesReader, setPref, setReaderBookmark } =
-    prefs;
+  const {
+    setPage,
+    closeReader,
+    openAdjacentChapter,
+    adjacentChapter,
+    onChapterFinished,
+    setSeriesReader,
+    setPref,
+    setReaderBookmark,
+    loadChapterPages,
+    switchReaderChapter,
+  } = prefs;
   const mangaId = detail?.manga.id ?? reader.chapter.mangaId;
   const title = detail?.manga.title ?? "";
   const { chapter, pages, page } = reader;
@@ -117,6 +174,11 @@ function Reader({ popout }: { popout: boolean }) {
   const directionRef = useRef<1 | -1>(1);
 
   const outer = useRef<HTMLDivElement>(null);
+  /** Long strip: the page kept in place while content above it changes size. */
+  const anchor = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const setAnchor = (el: HTMLElement | null) => {
+    anchor.current = el ? { el, top: el.offsetTop } : null;
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState({ w: 0, h: 0 }); // the outer box
@@ -139,28 +201,42 @@ function Reader({ popout }: { popout: boolean }) {
   }, []);
 
   // ---- progress auto-save (debounced) ----
+  // The position is kept per chapter, so moving on to another chapter (continuous reading, the
+  // chapter buttons) first saves where the previous one was left.
   const pageRef = useRef(page);
   pageRef.current = page;
-  const savedRef = useRef(-1);
+  const posRef = useRef({ chapterId: chapter.id, page });
+  const savedKey = useRef("");
   const startedAt = useRef(Date.now());
-  const save = useCallback(async () => {
-    if (savedRef.current === pageRef.current) return;
-    savedRef.current = pageRef.current;
-    const secs = Math.round((Date.now() - startedAt.current) / 1000);
-    startedAt.current = Date.now();
-    try {
-      const finished = await api.updateProgress(chapter.id, pageRef.current, secs, useAppStore.getState().incognitoMode);
-      if (finished) onChapterFinished(mangaId);
-      notifyMain({ mangaId });
-    } catch {
-      /* progress is best-effort */
-    }
-  }, [chapter.id, mangaId, onChapterFinished]);
+  const saveAt = useCallback(
+    async (chapterId: number, pageIndex: number) => {
+      const key = `${chapterId}:${pageIndex}`;
+      if (savedKey.current === key) return;
+      savedKey.current = key;
+      const secs = Math.round((Date.now() - startedAt.current) / 1000);
+      startedAt.current = Date.now();
+      try {
+        const finished = await api.updateProgress(chapterId, pageIndex, secs, useAppStore.getState().incognitoMode);
+        if (finished) onChapterFinished(mangaId);
+        notifyMain({ mangaId });
+      } catch {
+        /* progress is best-effort */
+      }
+    },
+    [mangaId, onChapterFinished],
+  );
+  const save = useCallback(() => saveAt(posRef.current.chapterId, posRef.current.page), [saveAt]);
+
+  useLayoutEffect(() => {
+    const prev = posRef.current;
+    if (prev.chapterId !== chapter.id) void saveAt(prev.chapterId, prev.page);
+    posRef.current = { chapterId: chapter.id, page };
+  }, [chapter.id, page, saveAt]);
 
   useEffect(() => {
     const id = setTimeout(() => void save(), 600);
     return () => clearTimeout(id);
-  }, [page, save]);
+  }, [page, chapter.id, save]);
   useEffect(() => () => void save(), [save]);
 
   // ---- chapter links (Open in WebView / browser, Share) ----
@@ -380,17 +456,7 @@ function Reader({ popout }: { popout: boolean }) {
     return () => clearTimeout(id);
   }, [strip, transition, fitted, natural, local.w, local.h, prefs.landscapeZoom, prefs.imageScaleType, mode, rtl, zoomTo]);
 
-  // Warm the decoder for the next pages.
-  useEffect(() => {
-    if (strip) return;
-    for (const i of [page + 1, page + 2]) {
-      if (i < total) {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.src = getPageUrl(chapter.id, i);
-      }
-    }
-  }, [strip, page, total, chapter.id]);
+
 
   // ---- flash on page change ----
   const flips = useRef(0);
@@ -413,8 +479,46 @@ function Reader({ popout }: { popout: boolean }) {
   }, [page, part]);
 
   // ---- navigation ----
+  // (`prefs` subscribes to the whole store, so these follow the chapter list and its settings.)
   const prevChapter = adjacentChapter(-1);
   const nextChapter = adjacentChapter(1);
+
+  // A new chapter starts on its pages, not on a transition.
+  const shownChapter = useRef(chapter.id);
+  useLayoutEffect(() => {
+    if (shownChapter.current === chapter.id) return;
+    shownChapter.current = chapter.id;
+    setTransition(null);
+  }, [chapter.id]);
+
+  // ---- preloading: fetch the neighbouring chapters' page lists ahead of time ----
+  const [preloaded, setPreloaded] = useState<Record<number, Page[]>>({});
+  const preload = useCallback(
+    (ch: Chapter | null) => {
+      if (!ch) return;
+      void loadChapterPages(ch.id)
+        .then((list) => list.length > 0 && setPreloaded((p) => (p[ch.id] ? p : { ...p, [ch.id]: list })))
+        .catch(() => {});
+    },
+    [loadChapterPages],
+  );
+  useEffect(() => {
+    if (total - page <= PRELOAD_NEXT_WITHIN) preload(nextChapter);
+    if (page < 2) preload(prevChapter);
+  }, [page, total, nextChapter, prevChapter, preload]);
+
+  // Warm the decoder for the next pages, running on into the next chapter's first ones.
+  useEffect(() => {
+    if (strip) return;
+    const urls = [page + 1, page + 2].filter((i) => i < total).map((i) => getPageUrl(chapter.id, i));
+    const next = nextChapter && preloaded[nextChapter.id];
+    if (next && total - page <= 2) urls.push(...next.slice(0, 2).map((p) => getPageUrl(nextChapter.id, p.index)));
+    for (const src of urls) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.src = src;
+    }
+  }, [strip, page, total, chapter.id, nextChapter, preloaded]);
 
   const exitReader = useCallback(async () => {
     await save();
@@ -431,6 +535,10 @@ function Reader({ popout }: { popout: boolean }) {
   const openNext = useCallback(() => {
     void save().then(() => openAdjacentChapter(1));
   }, [save, openAdjacentChapter]);
+  /** Reading on past the end: the next chapter from its first page. */
+  const continueNext = useCallback(() => {
+    void save().then(() => openAdjacentChapter(1, 0));
+  }, [save, openAdjacentChapter]);
   const openPrevious = useCallback(
     (atEnd: boolean) => {
       void save().then(() => openAdjacentChapter(-1, atEnd ? -1 : undefined));
@@ -445,9 +553,13 @@ function Reader({ popout }: { popout: boolean }) {
       setTransition(null);
       setPart(0);
       setPage(target);
-      if (strip) content.current?.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ block: "start" });
+      if (strip) {
+        const el = content.current?.querySelector<HTMLElement>(`[data-ch="${chapter.id}"][data-page="${target}"]`);
+        el?.scrollIntoView({ block: "start" });
+        setAnchor(el ?? null);
+      }
     },
-    [strip, total, setPage],
+    [strip, total, setPage, chapter.id],
   );
 
   /** Pans across a page larger than the viewer before turning it ("Pan wide images", or zoomed in). */
@@ -489,7 +601,7 @@ function Reader({ popout }: { popout: boolean }) {
       const sc = scroller.current;
       if (!sc) return;
       if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) {
-        if (nextChapter) openNext();
+        if (nextChapter) continueNext();
         return;
       }
       sc.scrollBy({ top: sc.clientHeight * 0.75, behavior: prefs.pageTransitions ? "smooth" : "auto" });
@@ -497,7 +609,7 @@ function Reader({ popout }: { popout: boolean }) {
     }
     if (transition === "prev") return setTransition(null);
     if (transition === "next") {
-      if (nextChapter) openNext();
+      if (nextChapter) continueNext();
       return;
     }
     if (pan(1)) return;
@@ -507,9 +619,12 @@ function Reader({ popout }: { popout: boolean }) {
       setPage(page + 1);
       return;
     }
-    if (prefs.alwaysShowChapterTransition || !nextChapter) setTransition("next");
-    else openNext();
-  }, [strip, nextChapter, openNext, prefs.pageTransitions, prefs.alwaysShowChapterTransition, transition, pan, part, parts, page, total, setPage]);
+    // Like Mihon's pager: straight on into the next chapter unless the transition is forced, chapters
+    // are skipped, or the next chapter isn't loaded yet.
+    if (prefs.alwaysShowChapterTransition || !nextChapter || chapterGap(nextChapter, chapter) > 0 || !preloaded[nextChapter.id])
+      setTransition("next");
+    else continueNext();
+  }, [strip, nextChapter, continueNext, prefs.pageTransitions, prefs.alwaysShowChapterTransition, transition, pan, part, parts, page, total, setPage, chapter, preloaded]);
 
   const moveBackward = useCallback(() => {
     directionRef.current = -1;
@@ -536,9 +651,10 @@ function Reader({ popout }: { popout: boolean }) {
       setPage(page - 1);
       return;
     }
-    if (prefs.alwaysShowChapterTransition || !prevChapter) setTransition("prev");
+    if (prefs.alwaysShowChapterTransition || !prevChapter || chapterGap(chapter, prevChapter) > 0 || !preloaded[prevChapter.id])
+      setTransition("prev");
     else openPrevious(true);
-  }, [strip, prevChapter, openPrevious, prefs.pageTransitions, prefs.alwaysShowChapterTransition, transition, pan, part, parts, page, setPage]);
+  }, [strip, prevChapter, openPrevious, prefs.pageTransitions, prefs.alwaysShowChapterTransition, transition, pan, part, parts, page, setPage, chapter, preloaded]);
 
   const runAction = useCallback(
     (action: NavAction) => {
@@ -707,55 +823,156 @@ function Reader({ popout }: { popout: boolean }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [sheet, mode, rtl, strip, total, moveForward, moveBackward, goTo, toggleFullscreen, exitReader, zoomTo]);
 
-  // ---- long strip: track the visible page; restore the position on entering ----
+  // ---- long strip: chapters back to back (Mihon's webtoon viewer) ----
+  // The open chapter plus the ones loaded around it are mounted in one scroll stream. Crossing
+  // into a neighbour makes it the open chapter (title, page counter, progress) without a reload.
+  const [stream, setStream] = useState<StripSegment[]>(() => [{ chapter, pages }]);
+  const [streamRev, setStreamRev] = useState(0);
+  const streamChapter = useRef(chapter.id);
+  /** The chapter the strip itself switched to; any other chapter change starts the strip over. */
+  const selfSwitch = useRef<number | null>(null);
+  let segments = stream;
+  if (streamChapter.current !== chapter.id || !stream.some((sg) => sg.chapter.id === chapter.id)) {
+    const mine = selfSwitch.current === chapter.id && stream.some((sg) => sg.chapter.id === chapter.id);
+    streamChapter.current = chapter.id;
+    selfSwitch.current = null;
+    if (!mine) {
+      segments = [{ chapter, pages }];
+      setStream(segments);
+      setStreamRev((r) => r + 1);
+    }
+  }
+  const segmentsRef = useRef(segments);
+  segmentsRef.current = segments;
+  const curIdx = segments.findIndex((sg) => sg.chapter.id === chapter.id);
+  const firstSeg = segments[0];
+  const lastSeg = segments[segments.length - 1];
+  const beforeFirst = strip ? adjacentChapter(-1, firstSeg.chapter.id) : null;
+  const afterLast = strip ? adjacentChapter(1, lastSeg.chapter.id) : null;
+  const streamKey = segments.map((sg) => `${sg.chapter.id}:${sg.pages.length}`).join(",");
+
+  // Scroll anchoring: keeps the page being read in place when chapters are added or dropped
+  // above it, or pages above it finish loading.
+  useLayoutEffect(() => {
+    const el = content.current;
+    if (!strip || !el) return;
+    const fix = () => {
+      const a = anchor.current;
+      const sc = scroller.current;
+      if (!a || !sc) return;
+      if (!a.el.isConnected) return void (anchor.current = null);
+      const d = a.el.offsetTop - a.top;
+      if (d !== 0) {
+        sc.scrollTop += d * zoomRef.current;
+        a.top = a.el.offsetTop;
+      }
+    };
+    const ro = new ResizeObserver(fix);
+    ro.observe(el);
+    fix();
+    return () => ro.disconnect();
+  }, [strip, streamKey]);
+
+  // Append the next chapter near the end of the last one; prepend the previous one near the
+  // start of the first. At most the open chapter and one on each side stay mounted.
+  useEffect(() => {
+    if (!strip || curIdx < 0) return;
+    const forward = curIdx === segments.length - 1 && afterLast && total - page <= PRELOAD_NEXT_WITHIN ? afterLast : null;
+    const backward = curIdx === 0 && beforeFirst && page < 2 ? beforeFirst : null;
+    let live = true;
+    const add = (target: Chapter, after: boolean) =>
+      void loadChapterPages(target.id)
+        .then((list) => {
+          if (!live || list.length === 0) return;
+          setStream((st) => {
+            if (st.some((sg) => sg.chapter.id === target.id)) return st;
+            const edge = after ? st[st.length - 1] : st[0];
+            if (edge.chapter.id !== (after ? lastSeg : firstSeg).chapter.id) return st;
+            const next = after ? [...st, { chapter: target, pages: list }] : [{ chapter: target, pages: list }, ...st];
+            const cur = next.findIndex((sg) => sg.chapter.id === useAppStore.getState().reader?.chapter.id);
+            return cur < 0 ? next : next.slice(Math.max(0, cur - 1), cur + 2);
+          });
+        })
+        .catch(() => {});
+    if (forward) add(forward, true);
+    if (backward) add(backward, false);
+    return () => {
+      live = false;
+    };
+  }, [strip, curIdx, segments.length, afterLast, beforeFirst, total, page, loadChapterPages, lastSeg, firstSeg]);
+
+  /** Set once the strip has settled on its start position; before that, nothing switches chapters. */
   const userScrolled = useRef(false);
+  /** The page at the middle of the viewer changed: follow it, across chapters too. */
+  const onStripPage = useRef<(el: HTMLElement) => void>(() => {});
+  onStripPage.current = (el) => {
+    // Until the reader is scrolled, the restored page stays put while the pages load.
+    if (!userScrolled.current) return;
+    setAnchor(el);
+    const chId = Number(el.dataset.ch);
+    const pg = Number(el.dataset.page);
+    if (chId === chapter.id) return setPage(pg);
+    const segs = segmentsRef.current;
+    const to = segs.findIndex((sg) => sg.chapter.id === chId);
+    const from = segs.findIndex((sg) => sg.chapter.id === chapter.id);
+    if (to < 0) return;
+    // Moving on past a chapter's end finishes it.
+    if (to > from && from >= 0) posRef.current = { chapterId: chapter.id, page: segs[from].pages.length - 1 };
+    selfSwitch.current = chId;
+    switchReaderChapter(segs[to].chapter, segs[to].pages, pg);
+  };
+
   useEffect(() => {
     if (!strip) return;
     const root = scroller.current;
     if (!root) return;
     const io = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) if (e.isIntersecting) setPage(Number((e.target as HTMLElement).dataset.page));
+        for (const e of entries) if (e.isIntersecting) onStripPage.current(e.target as HTMLElement);
       },
       { root, rootMargin: "-50% 0px -50% 0px" },
     );
     root.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [strip, total, setPage]);
+  }, [strip, streamKey]);
 
-  useEffect(() => {
+  // Entering the strip (or starting it over on another chapter): back to the saved page.
+  useLayoutEffect(() => {
     if (!strip) return;
     userScrolled.current = false;
     zoomRef.current = 1;
     if (content.current) content.current.style.transform = "";
     setZoomed(false);
     const id = requestAnimationFrame(() => {
-      content.current?.querySelector(`[data-page="${pageRef.current}"]`)?.scrollIntoView({ block: "start" });
-      // Only scrolling the user does counts towards moving on to the next chapter.
-      setTimeout(() => (userScrolled.current = true), 400);
+      const el = content.current?.querySelector<HTMLElement>(
+        `[data-ch="${posRef.current.chapterId}"][data-page="${pageRef.current}"]`,
+      );
+      el?.scrollIntoView({ block: "start" });
+      setAnchor(el ?? null);
     });
-    return () => cancelAnimationFrame(id);
-  }, [strip, mode]);
-
-  // Without "Always show chapter transition", the long strip runs on into the next chapter.
-  const stripEnd = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!strip || prefs.alwaysShowChapterTransition || !nextChapter) return;
-    const el = stripEnd.current;
-    const root = scroller.current;
-    if (!el || !root) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.intersectionRatio >= 0.9) && userScrolled.current) {
-          io.disconnect();
-          openNext();
-        }
-      },
-      { root, threshold: [0.9] },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [strip, prefs.alwaysShowChapterTransition, nextChapter, openNext]);
+    // Only scrolling the user does moves the page (and on to other chapters).
+    const sc = scroller.current;
+    const onInput = () => {
+      if (userScrolled.current) return;
+      userScrolled.current = true;
+      // Pick up the page under the middle line now.
+      const r = sc?.getBoundingClientRect();
+      const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest<HTMLElement>("[data-page]");
+      if (hit) onStripPage.current(hit);
+    };
+    const opts = { capture: true, passive: true } as const;
+    sc?.addEventListener("wheel", onInput, opts);
+    sc?.addEventListener("pointerdown", onInput, opts);
+    sc?.addEventListener("touchstart", onInput, opts);
+    window.addEventListener("keydown", onInput, opts);
+    return () => {
+      cancelAnimationFrame(id);
+      sc?.removeEventListener("wheel", onInput, opts);
+      sc?.removeEventListener("pointerdown", onInput, opts);
+      sc?.removeEventListener("touchstart", onInput, opts);
+      window.removeEventListener("keydown", onInput, opts);
+    };
+  }, [strip, mode, streamRev]);
 
   // ---- top bar actions ----
   const toggleBookmark = useCallback(() => {
@@ -841,6 +1058,8 @@ function Reader({ popout }: { popout: boolean }) {
       : "horizontal_ltr";
 
   const cropEnabled = strip ? prefs.cropBordersWebtoon : prefs.cropBorders;
+  const lightBg = bg === BACKGROUND.white;
+  const transitionHeight = Math.max(240, local.h * 0.6);
   const barsVisible = menuVisible && !filterTab;
   const cursor = dragging ? "cursor-grabbing" : zoomed ? "cursor-grab" : "";
 
@@ -852,16 +1071,46 @@ function Reader({ popout }: { popout: boolean }) {
           onClick={onClick}
           onPointerDown={onPointerDown}
           className={`reader-scroll absolute inset-0 overflow-auto ${cursor}`}
+          style={strip ? { overflowAnchor: "none" } : undefined}
         >
           {strip ? (
             <div ref={content} className={`origin-top-left ${mode === "continuous_vertical" ? "flex flex-col gap-4" : ""}`}>
-              {pages.map((p) => (
-                <div key={p.index} data-page={p.index} className="min-h-[30vh]" style={{ paddingInline: `${prefs.webtoonSidePadding}%` }}>
-                  <PageView src={getPageUrl(chapter.id, p.index)} options={processing} strip lazy className="block h-auto w-full" />
-                </div>
-              ))}
-              <div ref={stripEnd} style={{ height: Math.max(240, local.h * 0.6) }}>
-                <ChapterTransition kind="next" current={chapter} other={nextChapter} />
+              <div style={{ minHeight: transitionHeight }}>
+                <ChapterTransition kind="prev" current={firstSeg.chapter} other={beforeFirst} light={lightBg} />
+              </div>
+              {segments.map((sg, i) => {
+                const ch = sg.chapter.id === chapter.id ? chapter : sg.chapter;
+                const following = segments[i + 1];
+                const between =
+                  following && (prefs.alwaysShowChapterTransition || chapterGap(following.chapter, sg.chapter) > 0);
+                return (
+                  <Fragment key={sg.chapter.id}>
+                    {sg.pages.map((p) => (
+                      <div
+                        key={`${sg.chapter.id}:${p.index}`}
+                        data-ch={sg.chapter.id}
+                        data-page={p.index}
+                        className="min-h-[30vh]"
+                        style={{ paddingInline: `${prefs.webtoonSidePadding}%` }}
+                      >
+                        <PageView src={getPageUrl(sg.chapter.id, p.index)} options={processing} strip lazy className="block h-auto w-full" />
+                      </div>
+                    ))}
+                    {between && (
+                      <div style={{ minHeight: transitionHeight }}>
+                        <ChapterTransition kind="next" current={ch} other={following.chapter} light={lightBg} />
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
+              <div style={{ minHeight: transitionHeight }}>
+                <ChapterTransition
+                  kind="next"
+                  current={lastSeg.chapter.id === chapter.id ? chapter : lastSeg.chapter}
+                  other={afterLast}
+                  light={lightBg}
+                />
               </div>
             </div>
           ) : (
@@ -879,6 +1128,7 @@ function Reader({ popout }: { popout: boolean }) {
                   kind={transition}
                   current={chapter}
                   other={transition === "next" ? nextChapter : prevChapter}
+                  light={lightBg}
                 />
               ) : (
                 <div key={`${page}:${part < 0 ? "last" : part}`} className={`shrink-0 ${pageAnim}`}>
@@ -999,6 +1249,7 @@ function Reader({ popout }: { popout: boolean }) {
 
 export default function ReaderPage({ popout = false }: { popout?: boolean }) {
   const reader = useAppStore((s) => s.reader);
-  // Re-mount per chapter so scroll/zoom/progress state resets cleanly.
-  return reader ? <Reader key={reader.chapter.id} popout={popout} /> : null;
+  // Re-mount per opened chapter so scroll/zoom state resets cleanly; continuous reading moving
+  // into a neighbouring chapter keeps the same reader.
+  return reader ? <Reader key={reader.session} popout={popout} /> : null;
 }

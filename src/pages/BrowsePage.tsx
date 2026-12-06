@@ -23,7 +23,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Switch from "../components/Switch";
 import { api, getProxyUrl } from "../lib/tauri";
-import { useAppStore, useT, type GlobalSearchRow } from "../store/useAppStore";
+import { useAppStore, useM, useT, type GlobalSearchRow } from "../store/useAppStore";
 import type {
   BrowseTab,
   ExtensionItem,
@@ -706,6 +706,7 @@ export default function BrowsePage() {
 
 function BrowseTabsView() {
   const t = useT();
+  const { m } = useM();
   const {
     sources: rawSources,
     library: rawLibrary,
@@ -721,6 +722,7 @@ function BrowseTabsView() {
     installExtension,
     uninstallExtension,
     updateExtension,
+    updateAllExtensions,
     extensionOps,
     togglePinSource,
     toggleLanguageEnabled,
@@ -769,6 +771,65 @@ function BrowseTabsView() {
     !disabledLanguages.includes(e.lang) &&
     allowedWarnings.includes(e.nsfw ? "nsfw" : e.isMixed ? "mixed" : "safe") && (!extQ || e.name.toLowerCase().includes(extQ) || e.lang.includes(extQ));
   const installedExts = (extensionsPayload?.installed ?? []).filter(filterExt);
+  const updatableExts = installedExts.filter((e) => e.hasUpdate);
+  const upToDateExts = installedExts.filter((e) => !e.hasUpdate);
+  const extUpdateCount = (extensionsPayload?.installed ?? []).filter((e) => e.hasUpdate).length;
+  const renderInstalledExt = (ext: ExtensionItem) => (
+    <div
+      key={ext.pkgName}
+      className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-m-surface"
+    >
+      <img
+        src={ext.iconUrl}
+        alt=""
+        className="size-10 shrink-0 rounded-lg bg-m-high object-cover"
+        onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="truncate text-sm font-medium text-m-text">{ext.name}</p>
+          <span className="rounded bg-m-high px-1.5 py-0.5 text-[10px] text-m-muted">
+            {ext.repoName}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-m-muted">
+          <span>{langLabel(ext.lang)}</span>
+          <span>{ext.versionName}</span>
+          {ext.isMixed && (
+            <span className="rounded bg-m-highest px-1.5 py-0.5 text-[10px] text-m-text">
+              {t("mixed")}
+            </span>
+          )}
+          {ext.nsfw && (
+            <span className="rounded bg-m-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-m-error">
+              {t("nsfw18")}
+            </span>
+          )}
+        </div>
+      </div>
+      {extensionOps[ext.pkgName] ? (
+        <Loader2 className="m-2 size-4 animate-spin text-m-primary" />
+      ) : (
+        ext.hasUpdate && (
+          <button
+            onClick={() => void updateExtension(ext.pkgName)}
+            className="rounded-full px-3 py-1.5 text-xs font-semibold text-m-primary hover:bg-m-primary/15"
+          >
+            {m("ext_update")}
+          </button>
+        )
+      )}
+      <button
+        onClick={() => setSelectedExt(ext)}
+        disabled={!!extensionOps[ext.pkgName]}
+        className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-text disabled:opacity-40"
+        title={t("settings")}
+      >
+        <Settings className="size-4" />
+      </button>
+    </div>
+  );
+
   const availableExtsByLang = useMemo(() => {
     const map = new Map<string, ExtensionItem[]>();
     for (const e of (extensionsPayload?.available ?? []).filter(filterExt)) {
@@ -872,7 +933,7 @@ function BrowseTabsView() {
                     <Search className="size-5" />
                   </button>
                   <button
-                    onClick={() => void loadExtensions()}
+                    onClick={() => void loadExtensions(true)}
                     disabled={loading}
                     className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
                     title={t("refreshLibrary")}
@@ -935,6 +996,11 @@ function BrowseTabsView() {
               }`}
             >
               {tab.label}
+              {tab.id === "extensions" && extUpdateCount > 0 && (
+                <span className="ms-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-m-primary px-1.5 text-[11px] font-semibold leading-5 text-m-on-primary">
+                  {extUpdateCount}
+                </span>
+              )}
               {active && <span className="absolute inset-x-10 bottom-0 h-0.5 rounded-full bg-m-primary" />}
             </button>
           );
@@ -1015,64 +1081,25 @@ function BrowseTabsView() {
               </div>
             ) : (
               <>
-                {installedExts.length > 0 && (
+                {updatableExts.length > 0 && (
+                  <section>
+                    <div className="flex items-center gap-2 px-6 pb-1 pt-3">
+                      <h2 className="flex-1 text-xs font-semibold text-m-muted">{m("ext_updates_pending")}</h2>
+                      <button
+                        onClick={() => void updateAllExtensions()}
+                        disabled={!extensionsPayload?.suwayomiConnected || updatableExts.every((e) => !!extensionOps[e.pkgName])}
+                        className="rounded-full bg-m-primary px-4 py-1.5 text-xs font-semibold text-m-on-primary hover:bg-m-primary-alt disabled:opacity-40"
+                      >
+                        {m("ext_update_all")}
+                      </button>
+                    </div>
+                    {updatableExts.map(renderInstalledExt)}
+                  </section>
+                )}
+                {upToDateExts.length > 0 && (
                   <section>
                     <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-m-muted">{t("installed")}</h2>
-                    {installedExts.map((ext) => (
-                      <div
-                        key={ext.pkgName}
-                        className="flex items-center gap-3.5 px-6 py-2.5 hover:bg-m-surface"
-                      >
-                        <img
-                          src={ext.iconUrl}
-                          alt=""
-                          className="size-10 shrink-0 rounded-lg bg-m-high object-cover"
-                          onError={(e) => (e.currentTarget.style.visibility = "hidden")}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-medium text-m-text">{ext.name}</p>
-                            <span className="rounded bg-m-high px-1.5 py-0.5 text-[10px] text-m-muted">
-                              {ext.repoName}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-xs text-m-muted">
-                            <span>{langLabel(ext.lang)}</span>
-                            <span>{ext.versionName}</span>
-                            {ext.isMixed && (
-                              <span className="rounded bg-m-highest px-1.5 py-0.5 text-[10px] text-m-text">
-                                {t("mixed")}
-                              </span>
-                            )}
-                            {ext.nsfw && (
-                              <span className="rounded bg-m-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-m-error">
-                                {t("nsfw18")}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        {extensionOps[ext.pkgName] ? (
-                          <Loader2 className="m-2 size-4 animate-spin text-m-primary" />
-                        ) : (
-                          ext.hasUpdate && (
-                            <button
-                              onClick={() => void updateExtension(ext.pkgName)}
-                              className="rounded-full px-3 py-1.5 text-xs font-semibold text-m-primary hover:bg-m-primary/15"
-                            >
-                              {t("update")}
-                            </button>
-                          )
-                        )}
-                        <button
-                          onClick={() => setSelectedExt(ext)}
-                          disabled={!!extensionOps[ext.pkgName]}
-                          className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-text disabled:opacity-40"
-                          title={t("settings")}
-                        >
-                          <Settings className="size-4" />
-                        </button>
-                      </div>
-                    ))}
+                    {upToDateExts.map(renderInstalledExt)}
                   </section>
                 )}
 

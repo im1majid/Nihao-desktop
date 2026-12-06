@@ -27,7 +27,9 @@ export default function Sidebar() {
     incognitoMode,
     loadSources,
     checkSuwayomi,
+    checkExtensionUpdates,
   } = useAppStore();
+  const extUpdates = useAppStore((s) => (s.extensionsPayload?.installed ?? []).filter((e) => e.hasUpdate).length);
 
   const [engine, setEngine] = useState<EngineStatus>({ status: "starting", message: null });
 
@@ -43,6 +45,7 @@ export default function Sidebar() {
         if (s.status === "ready") {
           void loadSources();
           void checkSuwayomi();
+          void checkExtensionUpdates();
           return;
         }
         // Keep polling while starting, during first-run setup, and after a setup error
@@ -60,7 +63,7 @@ export default function Sidebar() {
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [loadSources, checkSuwayomi]);
+  }, [loadSources, checkSuwayomi, checkExtensionUpdates]);
 
   return (
     <aside
@@ -118,6 +121,11 @@ export default function Sidebar() {
                 }`}
               >
                 <Icon className="size-5 shrink-0" />
+                {tab === "browse" && extUpdates > 0 && (
+                  <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-m-primary px-1 text-[10px] font-semibold text-m-on-primary">
+                    {extUpdates}
+                  </span>
+                )}
                 {tab === "more" && (incognitoMode || downloadedOnly) && (
                   <span className="absolute end-1 top-1 size-2 rounded-full bg-m-primary" />
                 )}

@@ -5,7 +5,7 @@ use crate::models::*;
 use crate::sources::suwayomi::{self, SuwayomiBridge};
 use crate::AppState;
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::State;
 use tokio::task::JoinSet;
 
@@ -65,8 +65,28 @@ pub async fn delete_extension_repo(state: State<'_, AppState>, repo_id: i64) -> 
     Ok(())
 }
 
+/// How often opening the Extensions screen asks the engine to re-check the stores for updates.
+const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(15 * 60);
+static LAST_UPDATE_CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+fn update_check_due(force: bool) -> bool {
+    force
+        || LAST_UPDATE_CHECK
+            .lock()
+            .map(|last| (*last).map_or(true, |t| t.elapsed() >= UPDATE_CHECK_INTERVAL))
+            .unwrap_or(true)
+}
+
+fn mark_update_checked() {
+    if let Ok(mut t) = LAST_UPDATE_CHECK.lock() {
+        *t = Some(Instant::now());
+    }
+}
+
+/// `force`: re-check the stores for extension updates now (Mihon's pull-to-refresh) instead of
+/// at most every `UPDATE_CHECK_INTERVAL`.
 #[tauri::command]
-pub async fn fetch_extensions(state: State<'_, AppState>) -> AppResult<ExtensionsPayload> {
+pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -> AppResult<ExtensionsPayload> {
     let repos = state.db.with(|c| queries::get_extension_repos(c))?;
     let mut set = JoinSet::new();
     for repo in repos {
@@ -94,13 +114,17 @@ pub async fn fetch_extensions(state: State<'_, AppState>) -> AppResult<Extension
 
     let bridge = state.sources.suwayomi_bridge();
     let mut suwayomi_exts = bridge.list_extensions().await;
-    // The engine knows none of the stores' packages: the stores were never synced to it (e.g. a
-    // store added while the engine was still downloading or starting on first run). Sync now, or
-    // installs would have to fall back to the APK upload, which produces broken extensions.
     if let Ok(list) = &suwayomi_exts {
         let known: HashSet<&str> = list.iter().map(|e| e.pkg_name.as_str()).collect();
-        if !by_pkg.is_empty() && by_pkg.keys().all(|k| !known.contains(k.as_str())) {
+        // The engine knows none of the stores' packages: the stores were never synced to it (e.g. a
+        // store added while the engine was still downloading or starting on first run). Sync now, or
+        // installs would have to fall back to the APK upload, which produces broken extensions.
+        let never_synced = !by_pkg.is_empty() && by_pkg.keys().all(|k| !known.contains(k.as_str()));
+        // Suwayomi only recomputes `hasUpdate` when it re-fetches the stores, so do that now and
+        // then (Mihon checks for extension updates the same way) or when asked to refresh.
+        if never_synced || update_check_due(force.unwrap_or(false)) {
             sync_repos(&state).await;
+            mark_update_checked();
             suwayomi_exts = bridge.list_extensions().await;
         }
     }
@@ -109,10 +133,17 @@ pub async fn fetch_extensions(state: State<'_, AppState>) -> AppResult<Extension
         for se in list {
             if let Some(existing) = by_pkg.get_mut(&se.pkg_name) {
                 existing.installed = se.installed;
-                existing.has_update = se.has_update;
-                if se.installed && existing.version_name.is_empty() {
-                    existing.version_name = se.version_name;
-                    existing.version_code = se.version_code;
+                if se.installed {
+                    // A store lists its newest build; Suwayomi keeps the installed one's version.
+                    let store_code = existing.version_code;
+                    existing.has_update =
+                        se.has_update || (se.version_code > 0 && store_code > se.version_code);
+                    if !se.version_name.is_empty() {
+                        existing.version_name = se.version_name;
+                        existing.version_code = se.version_code;
+                    }
+                } else {
+                    existing.has_update = false;
                 }
             } else {
                 by_pkg.insert(

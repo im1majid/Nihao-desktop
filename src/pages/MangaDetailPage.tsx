@@ -20,6 +20,7 @@ import {
   Play,
   RefreshCw,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -36,20 +37,12 @@ import {
   useT,
   type ChapterSettings,
   type ChapterSort,
-  type TriState,
 } from "../store/useAppStore";
 import type { Chapter } from "../types/manga";
+import { isExcludedScanlator, nextUnread, scanlatorsOf, sortChapters, visibleChapters } from "../lib/chapters";
 
 type DownloadAction = 1 | 5 | 10 | 25 | "unread" | "bookmarked";
 
-const passes = (state: TriState, value: boolean) => state === 0 || (state === 1 ? value : !value);
-
-function sortChapters(list: Chapter[], sort: ChapterSort, desc: boolean): Chapter[] {
-  const key = (c: Chapter) =>
-    sort === "number" ? c.chapterNumber : sort === "upload" ? (c.dateUpload ?? 0) : c.sortOrder;
-  const sorted = [...list].sort((a, b) => key(a) - key(b) || a.sortOrder - b.sortOrder);
-  return desc ? sorted.reverse() : sorted;
-}
 
 export default function MangaDetailPage() {
   const t = useT();
@@ -112,16 +105,8 @@ export default function MangaDetailPage() {
   const settings: ChapterSettings = detail ? chapterSettingsFor(detail.manga.id) : DEFAULT_CHAPTER_SETTINGS;
   const chapters = detail?.chapters ?? [];
 
-  const visible = useMemo(() => {
-    const filtered = chapters.filter(
-      (c) =>
-        passes(settings.downloaded, c.downloaded) &&
-        passes(settings.unread, !c.read) &&
-        passes(settings.bookmarked, c.bookmark) &&
-        !(c.scanlator && settings.excludedScanlators.includes(c.scanlator)),
-    );
-    return sortChapters(filtered, settings.sort, settings.sortDesc);
-  }, [chapters, settings]);
+  const visible = useMemo(() => visibleChapters(chapters, settings), [chapters, settings]);
+  const scanlators = useMemo(() => scanlatorsOf(chapters), [chapters]);
 
   const schedule = useMemo(
     () => estimateSchedule(chapters, [2, 4, 5].includes(detail?.manga.status ?? 0)),
@@ -140,7 +125,9 @@ export default function MangaDetailPage() {
   const { manga, categories = [] } = detail;
   const userCategories = categories.filter((c) => c.id > 0);
   const sourceName = sources.find((s) => s.id === manga.sourceId)?.name ?? (manga.sourceId === "local" ? "Local source" : manga.sourceId);
-  const resume = chapters.find((c) => !c.read);
+  // Mihon's Resume / Start: the next unread chapter of the list as shown (filters, excluded
+  // scanlators and sort direction applied).
+  const resume = nextUnread(visible, settings.sortDesc);
   const started = chapters.some((c) => c.read || c.lastPageRead > 0);
   const missing = countMissing(chapters.map((c) => c.chapterNumber));
   const filterActive =
@@ -182,7 +169,12 @@ export default function MangaDetailPage() {
   };
 
   // Chapters in reading order (oldest first), for "next N" downloads.
-  const readingOrder = sortChapters(chapters, "source", false);
+  // Chapters from excluded scanlators are left out, as on Mihon.
+  const readingOrder = sortChapters(
+    chapters.filter((c) => !isExcludedScanlator(c, settings.excludedScanlators)),
+    "source",
+    false,
+  );
   const runDownload = (action: DownloadAction) => {
     setMenu(null);
     const pending = readingOrder.filter((c) => !c.downloaded);
@@ -411,7 +403,7 @@ export default function MangaDetailPage() {
         {/* Chapter header */}
         <div className="flex items-center justify-between px-6 pb-1 pt-5">
           <span className="text-base text-m-text">
-            {chapters.length > 0 ? mp("manga_num_chapters", chapters.length) : m("chapters")}
+            {visible.length > 0 ? mp("manga_num_chapters", visible.length) : m("chapters")}
           </span>
           {!hideMissingChapters && missing > 0 && (
             <span className="text-sm text-m-error">{mp("missing_chapters", missing)}</span>
@@ -551,7 +543,7 @@ export default function MangaDetailPage() {
       {dialog === "filter" && (
         <ChapterSettingsDialog
           mangaId={manga.id}
-          scanlators={[...new Set(chapters.map((c) => c.scanlator).filter((s): s is string => !!s))].sort()}
+          scanlators={scanlators}
           showDownloaded={isSuwayomi || manga.sourceId === "local"}
           settings={settings}
           onChange={(patch) => setChapterSettings(manga.id, patch)}
@@ -688,6 +680,8 @@ function ChapterSettingsDialog({
   const [tab, setTab] = useState<"filter" | "sort" | "display">("filter");
   const [menuOpen, setMenuOpen] = useState(false);
   const [scanlatorDialog, setScanlatorDialog] = useState(false);
+  // Only exclusions of scanlators this entry still has count (Mihon's scanlatorFilterActive).
+  const scanlatorFilterActive = settings.excludedScanlators.some((s) => scanlators.includes(s));
   const [confirmDefault, setConfirmDefault] = useState(false);
   const [applyToLibrary, setApplyToLibrary] = useState(false);
 
@@ -736,13 +730,15 @@ function ChapterSettingsDialog({
               )}
               <TriStateRow label={m("action_filter_unread")} state={settings.unread} onChange={(unread) => onChange({ unread })} />
               <TriStateRow label={m("action_filter_bookmarked")} state={settings.bookmarked} onChange={(bookmarked) => onChange({ bookmarked })} />
-              <button
-                onClick={() => setScanlatorDialog(true)}
-                className="flex w-full items-center gap-4 px-6 py-3 text-start text-sm text-m-text hover:bg-m-overlay/5"
-              >
-                <Filter className={`size-5 ${settings.excludedScanlators.length ? "fill-current text-m-primary" : "text-m-muted"}`} />
-                {m("scanlator")}
-              </button>
+              {scanlators.length > 0 && (
+                <button
+                  onClick={() => setScanlatorDialog(true)}
+                  className="flex w-full items-center gap-6 px-6 py-3 text-start text-sm text-m-text hover:bg-m-overlay/5"
+                >
+                  <Users className={`size-5 ${scanlatorFilterActive ? "text-m-primary" : "text-m-text"}`} />
+                  {m("scanlator")}
+                </button>
+              )}
             </>
           )}
           {tab === "sort" && (
@@ -762,32 +758,12 @@ function ChapterSettingsDialog({
       </div>
 
       {scanlatorDialog && (
-        <Dialog
-          title={m("exclude_scanlators")}
+        <ScanlatorFilterDialog
+          available={scanlators}
+          excluded={settings.excludedScanlators}
           onClose={() => setScanlatorDialog(false)}
-          actions={
-            <>
-              <TextButton onClick={() => onChange({ excludedScanlators: [] })}>{m("action_reset")}</TextButton>
-              <TextButton onClick={() => setScanlatorDialog(false)}>{m("action_ok")}</TextButton>
-            </>
-          }
-        >
-          {scanlators.length === 0 && <p>{m("no_scanlators_found")}</p>}
-          {scanlators.map((s) => (
-            <CheckboxRow
-              key={s}
-              label={s}
-              checked={settings.excludedScanlators.includes(s)}
-              onChange={(v) =>
-                onChange({
-                  excludedScanlators: v
-                    ? [...settings.excludedScanlators, s]
-                    : settings.excludedScanlators.filter((x) => x !== s),
-                })
-              }
-            />
-          ))}
-        </Dialog>
+          onConfirm={(excludedScanlators) => onChange({ excludedScanlators })}
+        />
       )}
       {confirmDefault && (
         <Dialog
@@ -894,6 +870,84 @@ function NotesDialog({ initial, onClose, onSave }: { initial: string; onClose: (
         rows={10}
         className="w-full resize-y rounded-xl border border-m-overlay/15 bg-m-bg p-3 text-sm text-m-text outline-none select-text focus:border-m-primary"
       />
+    </Dialog>
+  );
+}
+
+/**
+ * Mihon's ScanlatorFilterDialog: a checked row (teal box with an X) excludes that scanlator.
+ * Changes apply on OK only.
+ */
+function ScanlatorFilterDialog({
+  available,
+  excluded,
+  onClose,
+  onConfirm,
+}: {
+  available: string[];
+  excluded: string[];
+  onClose: () => void;
+  onConfirm: (excluded: string[]) => void;
+}) {
+  const { m } = useM();
+  const [draft, setDraft] = useState<string[]>(() => excluded.filter((s) => available.includes(s)));
+  const toggle = (s: string) => setDraft((d) => (d.includes(s) ? d.filter((x) => x !== s) : [...d, s]));
+  return (
+    <Dialog
+      title={m("exclude_scanlators")}
+      onClose={onClose}
+      actions={
+        available.length === 0 ? (
+          <TextButton onClick={onClose}>{m("action_cancel")}</TextButton>
+        ) : (
+          <div className="flex w-full items-center gap-2">
+            {draft.length === 0 ? (
+              <TextButton onClick={() => setDraft([...available])}>{m("action_select_all")}</TextButton>
+            ) : (
+              <TextButton onClick={() => setDraft([])}>{m("action_reset")}</TextButton>
+            )}
+            <span className="flex-1" />
+            <TextButton onClick={onClose}>{m("action_cancel")}</TextButton>
+            <TextButton
+              onClick={() => {
+                // Keep exclusions of scanlators this entry no longer lists, as Mihon does.
+                onConfirm([...excluded.filter((s) => !available.includes(s)), ...draft]);
+                onClose();
+              }}
+            >
+              {m("action_ok")}
+            </TextButton>
+          </div>
+        )
+      }
+    >
+      {available.length === 0 ? (
+        <p className="text-m-text">{m("no_scanlators_found")}</p>
+      ) : (
+        <ul className="-mx-2">
+          {available.map((s) => {
+            const isExcluded = draft.includes(s);
+            return (
+              <li key={s}>
+                <button
+                  onClick={() => toggle(s)}
+                  aria-pressed={isExcluded}
+                  className="flex min-h-12 w-full items-center rounded-lg px-2 text-start text-sm text-m-text hover:bg-m-overlay/5"
+                >
+                  <span
+                    className={`flex size-5 shrink-0 items-center justify-center rounded-[4px] border-2 ${
+                      isExcluded ? "border-m-primary bg-m-primary" : "border-m-text"
+                    }`}
+                  >
+                    {isExcluded && <X className="size-4 text-m-on-primary" strokeWidth={3} />}
+                  </span>
+                  <span className="ms-6 min-w-0 flex-1 break-words">{s}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </Dialog>
   );
 }

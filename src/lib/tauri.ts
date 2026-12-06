@@ -138,7 +138,7 @@ export const api = {
   getExtensionRepos: () => call<ExtensionRepo[]>("get_extension_repos"),
   addExtensionRepo: (indexUrl: string) => call<ExtensionRepo>("add_extension_repo", { indexUrl }),
   deleteExtensionRepo: (repoId: number) => call<void>("delete_extension_repo", { repoId }),
-  fetchExtensions: () => call<ExtensionsPayload>("fetch_extensions"),
+  fetchExtensions: (force = false) => call<ExtensionsPayload>("fetch_extensions", { force }),
   installExtension: (pkgName: string, apkUrl?: string) => call<void>("install_extension", { pkgName, apkUrl }),
   uninstallExtension: (pkgName: string) => call<void>("uninstall_extension", { pkgName }),
   updateExtension: (pkgName: string) => call<void>("update_extension", { pkgName }),

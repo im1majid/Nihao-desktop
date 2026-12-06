@@ -90,6 +90,9 @@ export const MIHON_STRINGS = {
    "ext_content_warning_mixed": "Mixed",
    "ext_content_warning_nsfw": "18+",
    "ext_content_warning_safe": "Safe",
+   "ext_update": "Update",
+   "ext_update_all": "Update all",
+   "ext_updates_pending": "Updates pending",
    "extensionStores": "Extension stores",
    "filter_mode_darken": "Burn / Darken",
    "filter_mode_lighten": "Dodge / Lighten",
@@ -348,6 +351,10 @@ export const MIHON_STRINGS = {
     "one": "Missing %1$s chapter",
     "other": "Missing %1$s chapters"
    },
+   "missing_chapters_warning": {
+    "one": "Skipping %d chapter, either the source is missing it or it has been filtered out",
+    "other": "Skipping %d chapters, either the source is missing them or they have been filtered out"
+   },
    "next_unread_chapters": {
     "one": "Next unread chapter",
     "other": "Next %d unread chapters"
@@ -457,6 +464,9 @@ export const MIHON_STRINGS = {
    "ext_content_warning_mixed": "مختلط",
    "ext_content_warning_nsfw": "18+",
    "ext_content_warning_safe": "آمن",
+   "ext_update": "حدث",
+   "ext_update_all": "تحديث الكل",
+   "ext_updates_pending": "التحديثات معلقة",
    "extensionStores": "Extension stores",
    "filter_mode_darken": "حرق / تغميق",
    "filter_mode_lighten": "مراوغة / تفتيح",
@@ -730,6 +740,14 @@ export const MIHON_STRINGS = {
     "few": "%1$s فصول مفقودة",
     "many": "%1$s فصلًا مفقودًا",
     "other": "%1$s فصل مفقود"
+   },
+   "missing_chapters_warning": {
+    "zero": "لا يُتخطَّى أيُّ فصل",
+    "one": "يُتخطَّى فصل، وذلك إما لأن المصدر مفقود أو لأنه مصفًّى",
+    "two": "يُتخطَّى فصلان، وذلك إما لأن المصدر مفقود أو لأنهما مصفَّان",
+    "few": "تُتخطَّى %d فصول، وذلك إما لأن المصدر مفقود أو لأنهم مصفَّون",
+    "many": "يُتخطَّى %d فصلًا، وذلك إما لأن المصدر مفقود أو لأنهم مصفَّون",
+    "other": "يُتخطَّى %d فصل، وذلك إما لأن المصدر مفقود أو لأنهم مصفَّون"
    },
    "next_unread_chapters": {
     "zero": "لا يوجد فصل تالٍ لم يُقرأ",

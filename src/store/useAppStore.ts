@@ -5,6 +5,7 @@ import type { ThemeMode } from "../theme/applyTheme";
 import type { FlashColor, ReaderOrientation, SeriesReaderFlags, TappingInvertMode } from "../reader/settings";
 import { api, pickLocalFolder } from "../lib/tauri";
 import { notifyMain } from "../lib/readerWindow";
+import { readerChapters } from "../lib/chapters";
 import type {
   BrowseTab,
   Category,
@@ -285,6 +286,8 @@ interface ReaderState {
   chapter: Chapter;
   pages: Page[];
   page: number;
+  /** Changes each time a chapter is opened; not when continuous reading moves on to the next one. */
+  session: number;
 }
 
 interface AppStore extends Prefs {
@@ -409,10 +412,15 @@ interface AppStore extends Prefs {
   loadExtensionRepos: () => Promise<void>;
   addExtensionRepo: (url: string) => Promise<void>;
   deleteExtensionRepo: (id: number) => Promise<void>;
-  loadExtensions: () => Promise<void>;
+  /** `force`: re-check the stores for extension updates now. */
+  loadExtensions: (force?: boolean) => Promise<void>;
   installExtension: (pkgName: string, apkUrl?: string) => Promise<void>;
   uninstallExtension: (pkgName: string) => Promise<void>;
   updateExtension: (pkgName: string) => Promise<void>;
+  /** Mihon's "Update all": updates every installed extension that has an update, one at a time. */
+  updateAllExtensions: () => Promise<void>;
+  /** Quietly refreshes the extension list (for the Browse badge), without the loading state. */
+  checkExtensionUpdates: () => Promise<void>;
   saveSuwayomiUrl: (url: string) => Promise<void>;
   checkSuwayomi: (url?: string) => Promise<SuwayomiStatus | null>;
 
@@ -430,13 +438,25 @@ interface AppStore extends Prefs {
   refreshDetail: () => Promise<void>;
   /** `startPage`: a page index to open at (-1 = the last page); by default it resumes. */
   openChapter: (chapter: Chapter, startPage?: number) => Promise<void>;
-  /** The chapter `delta` away from the open one in reading order, honouring "Skip read chapters". */
-  adjacentChapter: (delta: 1 | -1) => Chapter | null;
+  /**
+   * The chapter `delta` away from the open one (or from `fromId`) in reading order: the entry's
+   * sort mode, without excluded scanlators, honouring "Skip read chapters".
+   */
+  adjacentChapter: (delta: 1 | -1, fromId?: number) => Chapter | null;
+  /** A chapter's page list, fetched once and kept for preloading and instant chapter changes. */
+  loadChapterPages: (chapterId: number) => Promise<Page[]>;
+  /** Makes an already loaded chapter the open one without leaving the reader (continuous reading). */
+  switchReaderChapter: (chapter: Chapter, pages: Page[], page: number) => void;
   openAdjacentChapter: (delta: 1 | -1, startPage?: number) => Promise<boolean>;
   closeReader: () => Promise<void>;
   setPage: (page: number) => void;
   setReaderBookmark: (bookmark: boolean) => void;
 }
+
+/** Page lists of recently opened or preloaded chapters, by chapter id. */
+const pageCache = new Map<number, Promise<Page[]>>();
+const PAGE_CACHE_SIZE = 12;
+let readerSession = 0;
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -485,6 +505,19 @@ export const useAppStore = create<AppStore>()(
             return { extensionOps: rest };
           });
         }
+      };
+
+      /** Mihon's "Download ahead": queues the next unread chapters of library entries. */
+      const downloadAhead = (chapterId: number) => {
+        const { downloadAheadCount, detail } = get();
+        if (downloadAheadCount <= 0 || !detail?.manga.favorite) return;
+        const list = readerChapters(detail.chapters, get().chapterSettingsFor(detail.manga.id), chapterId, false);
+        const ahead = list
+          .slice(list.findIndex((c) => c.id === chapterId) + 1)
+          .filter((c) => !c.read && !c.downloaded)
+          .slice(0, downloadAheadCount)
+          .map((c) => c.id);
+        if (ahead.length) void api.downloadChapters(ahead).catch(() => {});
       };
 
       const toggleInList = (list: string[], item: string) =>
@@ -773,11 +806,11 @@ export const useAppStore = create<AppStore>()(
             set({ extensionRepos: (await api.getExtensionRepos()) ?? [] });
             await Promise.all([get().loadExtensions(), get().loadSources()]);
           }),
-        loadExtensions: () =>
+        loadExtensions: (force) =>
           guard(async () => {
             set({ loading: true });
             try {
-              set({ extensionsPayload: await api.fetchExtensions() });
+              set({ extensionsPayload: await api.fetchExtensions(force) });
             } finally {
               set({ loading: false });
             }
@@ -788,6 +821,41 @@ export const useAppStore = create<AppStore>()(
           runExtensionOp(pkgName, "uninstall", () => api.uninstallExtension(pkgName)),
         updateExtension: (pkgName) =>
           runExtensionOp(pkgName, "update", () => api.updateExtension(pkgName)),
+        checkExtensionUpdates: async () => {
+          try {
+            const payload = await api.fetchExtensions();
+            if (payload.suwayomiConnected) set({ extensionsPayload: payload });
+          } catch {
+            /* the Extensions screen shows errors when opened */
+          }
+        },
+        updateAllExtensions: async () => {
+          const pending = (get().extensionsPayload?.installed ?? [])
+            .filter((e) => e.hasUpdate && !get().extensionOps[e.pkgName])
+            .map((e) => e.pkgName);
+          if (pending.length === 0) return;
+          // Every pending row shows its spinner at once; the backend lock runs them in turn.
+          set((s) => ({
+            extensionOps: { ...s.extensionOps, ...Object.fromEntries(pending.map((p) => [p, "update" as const])) },
+          }));
+          const failed: string[] = [];
+          for (const pkg of pending) {
+            try {
+              await api.updateExtension(pkg);
+            } catch (e) {
+              failed.push(`${pkg}: ${errMsg(e)}`);
+            } finally {
+              set((s) => {
+                const { [pkg]: _done, ...rest } = s.extensionOps;
+                return { extensionOps: rest };
+              });
+            }
+          }
+          if (failed.length) set({ error: failed.join("\n") });
+          await guard(async () => {
+            await Promise.all([get().loadExtensions(), get().loadSources()]);
+          });
+        },
         saveSuwayomiUrl: (url) =>
           guard(async () => {
             const normalized = await api.setSuwayomiUrl(url);
@@ -892,9 +960,39 @@ export const useAppStore = create<AppStore>()(
             if (id !== null) set({ detail: await api.getMangaDetail(id) });
           }),
 
+        loadChapterPages: (chapterId) => {
+          const hit = pageCache.get(chapterId);
+          if (hit) {
+            // Most recently used last.
+            pageCache.delete(chapterId);
+            pageCache.set(chapterId, hit);
+            return hit;
+          }
+          const p = api.getChapterPages(chapterId);
+          pageCache.set(chapterId, p);
+          p.then(
+            (pages) => pages.length === 0 && pageCache.delete(chapterId),
+            () => pageCache.delete(chapterId),
+          );
+          while (pageCache.size > PAGE_CACHE_SIZE) pageCache.delete(pageCache.keys().next().value!);
+          return p;
+        },
+
+        switchReaderChapter: (chapter, pages, page) => {
+          set((s) => ({
+            reader: {
+              chapter,
+              pages,
+              page: Math.max(0, Math.min(page, pages.length - 1)),
+              session: s.reader?.session ?? ++readerSession,
+            },
+          }));
+          downloadAhead(chapter.id);
+        },
+
         openChapter: (chapter, startPage) =>
           guard(async () => {
-            const pages = await api.getChapterPages(chapter.id);
+            const pages = await get().loadChapterPages(chapter.id);
             if (pages.length === 0) throw new Error("This chapter has no readable pages");
             const resume =
               startPage === undefined
@@ -904,27 +1002,17 @@ export const useAppStore = create<AppStore>()(
                 : startPage < 0
                   ? pages.length - 1
                   : Math.min(startPage, pages.length - 1);
-            const { downloadAheadCount, detail } = get();
-            set({ reader: { chapter, pages, page: resume } });
-            // Mihon's "Download ahead": queue the next unread chapters of library entries.
-            if (downloadAheadCount > 0 && detail?.manga.favorite) {
-              const list = detail.chapters;
-              const ahead = list
-                .slice(list.findIndex((c) => c.id === chapter.id) + 1)
-                .filter((c) => !c.read && !c.downloaded)
-                .slice(0, downloadAheadCount)
-                .map((c) => c.id);
-              if (ahead.length) void api.downloadChapters(ahead).catch(() => {});
-            }
+            set({ reader: { chapter, pages, page: resume, session: ++readerSession } });
+            downloadAhead(chapter.id);
           }),
 
-        adjacentChapter: (delta) => {
+        adjacentChapter: (delta, fromId) => {
           const { reader, detail } = get();
-          if (!reader || !detail) return null;
-          const list = detail.chapters;
-          let i = list.findIndex((c) => c.id === reader.chapter.id) + delta;
-          while (get().skipRead && list[i]?.read) i += delta;
-          return list[i] ?? null;
+          const id = fromId ?? reader?.chapter.id;
+          if (id === undefined || !detail) return null;
+          const list = readerChapters(detail.chapters, get().chapterSettingsFor(detail.manga.id), id, get().skipRead);
+          const i = list.findIndex((c) => c.id === id);
+          return i < 0 ? null : (list[i + delta] ?? null);
         },
         openAdjacentChapter: async (delta, startPage) => {
           const next = get().adjacentChapter(delta);
