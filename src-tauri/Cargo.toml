@@ -1,6 +1,6 @@
 [package]
 name = "mihon-desktop"
-version = "1.0.3"
+version = "1.0.5"
 description = "Mihon Desktop: an unofficial Windows desktop port inspired by Mihon"
 authors = ["im1majid"]
 license = "Apache-2.0"

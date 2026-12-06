@@ -844,8 +844,10 @@ function AboutScreen() {
       .catch((e) => useAppStore.setState({ error: `${t("updateCheckFailed")}: ${e}` }));
   };
   const links: { label: string; url: string }[] = [
+    // This app's own repository (releases, issues), then the original Mihon for Android.
+    { label: "GitHub", url: "https://github.com/im1majid/mihon-desktop" },
+    { label: "Mihon (Android)", url: "https://github.com/mihonapp/mihon" },
     { label: m("website"), url: "https://mihon.app" },
-    { label: "GitHub", url: "https://github.com/mihonapp/mihon" },
     { label: "Suwayomi-Server", url: "https://github.com/Suwayomi/Suwayomi-Server" },
   ];
   return (
