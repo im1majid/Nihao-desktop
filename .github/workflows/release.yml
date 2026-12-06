@@ -31,6 +31,15 @@ jobs:
           workspaces: src-tauri -> target
 
       - run: npm ci
+        - name: Use the tag as the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".Substring(1)
+          $path = "src-tauri/tauri.conf.json"
+          $json = [IO.File]::ReadAllText($path)
+          $json = [regex]::new('"version":\s*"[^"]*"').Replace($json, "`"version`": `"$v`"", 1)
+          [IO.File]::WriteAllText($path, $json)
 
       - name: Build and upload installers
         uses: tauri-apps/tauri-action@v1
