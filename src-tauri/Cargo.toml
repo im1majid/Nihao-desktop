@@ -1,6 +1,6 @@
 [package]
 name = "mihon-desktop"
-version = "1.0.0"
+version = "1.0.1"
 description = "Mihon Desktop: an unofficial Windows desktop port inspired by Mihon"
 authors = ["im1majid"]
 license = "Apache-2.0"
@@ -29,6 +29,8 @@ walkdir = "2"
 async-trait = "0.1"
 flate2 = "1"
 sha2 = "0.11"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

@@ -1,5 +1,7 @@
 # Builds the Windows installers when a version tag (v1.0.0, v1.1.0, ...) is pushed, and attaches
 # them, with Checksums.sha256, to a draft GitHub Release. Review the draft and publish it.
+# Needs the repo secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (updater
+# signing key); publishing the release is what makes installed apps see the update.
 name: Release
 
 on:
@@ -34,6 +36,10 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the installers for the in-app updater; tauri-action then uploads latest.json,
+          # which installed apps read from the latest published release.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Mihon Desktop ${{ github.ref_name }}"

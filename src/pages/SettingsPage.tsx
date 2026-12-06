@@ -22,6 +22,7 @@ import { CheckboxRow, Dialog, RadioRow, TextButton } from "../components/ui";
 import type { MKey } from "../i18n";
 import { DATE_FORMATS, formatAbsoluteDate, formatDate } from "../lib/format";
 import { api, pickOpenFile, pickSavePath } from "../lib/tauri";
+import { checkForUpdate, useAppVersion, useUpdater } from "../lib/updater";
 import { THEME_OPTIONS, themeColors, isDarkMode } from "../theme/applyTheme";
 import { useAppStore, useM, useT, type Prefs, type SettingsSection } from "../store/useAppStore";
 import { ORIENTATIONS, READING_MODES, SCALE_TYPES, ZOOM_STARTS, type ReaderOrientation } from "../reader/settings";
@@ -41,8 +42,6 @@ const SECTIONS: { id: Exclude<SettingsSection, "main">; title: MKey; summary?: M
   { id: "advanced", title: "pref_category_advanced", summary: "pref_advanced_summary", Icon: Code2 },
   { id: "about", title: "pref_category_about", Icon: Info },
 ];
-
-const APP_VERSION = "0.1.0";
 
 // ---------------------------------------------------------------------------
 // Preference widgets (Mihon's Preference.PreferenceItem.*)
@@ -784,7 +783,17 @@ function AdvancedScreen() {
 
 function AboutScreen() {
   const { m } = useM();
+  const t = useT();
   const status = useAppStore((s) => s.suwayomiStatus);
+  const appVersion = useAppVersion();
+  const checking = useUpdater((s) => s.phase === "checking");
+  const onCheck = () => {
+    checkForUpdate(true)
+      .then((found) => {
+        if (!found) useAppStore.getState().showToast(m("update_check_no_new_updates"));
+      })
+      .catch((e) => useAppStore.setState({ error: `${t("updateCheckFailed")}: ${e}` }));
+  };
   const links: { label: string; url: string }[] = [
     { label: m("website"), url: "https://mihon.app" },
     { label: "GitHub", url: "https://github.com/mihonapp/mihon" },
@@ -796,7 +805,8 @@ function AboutScreen() {
         <MihonLogo className="size-16 text-m-text" />
       </div>
       <Group>
-        <Row title={m("version")} subtitle={`Mihon Desktop ${APP_VERSION}`} />
+        <Row title={m("version")} subtitle={`Mihon Desktop ${appVersion}`} />
+        <Row title={m("check_for_updates")} onClick={checking ? undefined : onCheck} subtitle={checking ? "…" : undefined} />
         {status?.version && <Row title="Suwayomi-Server" subtitle={status.version} />}
       </Group>
       <Group>
@@ -824,6 +834,7 @@ const SCREENS: Record<Exclude<SettingsSection, "main">, () => ReactNode> = {
 /** Mihon's Settings, laid out like its tablet two-pane screen. */
 export default function SettingsPage({ onBack }: { onBack: () => void }) {
   const { m } = useM();
+  const appVersion = useAppVersion();
   const { settingsSection, setSettingsSection } = useAppStore();
   const [query, setQuery] = useState("");
   const active = settingsSection === "main" ? "appearance" : settingsSection;
@@ -861,7 +872,7 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
               <div className="min-w-0">
                 <p className="truncate text-base text-m-text">{m(title)}</p>
                 <p className="truncate text-sm text-m-muted">
-                  {summary ? m(summary) : `Mihon Desktop ${APP_VERSION}`}
+                  {summary ? m(summary) : `Mihon Desktop ${appVersion}`}
                 </p>
               </div>
             </button>

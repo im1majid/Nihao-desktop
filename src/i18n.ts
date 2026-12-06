@@ -20,6 +20,11 @@ const en = {
   backupRestored: "Backup restored",
   databaseCleared: "Entries removed",
   serverSection: "Suwayomi-Server",
+  updateDownloading: "Downloading update…",
+  updateInstalling: "Installing update. Mihon Desktop will restart.",
+  updateFailed: "Update failed",
+  updateCheckFailed: "Couldn't check for updates",
+  updateCurrentVersion: "Current version",
   themeDarkTeal: "Dark Teal",
   // Primary Navigation (Mihon official strings)
   library: "Library",
@@ -205,6 +210,11 @@ const ar: Record<TKey, string> = {
   backupRestored: "تمت استعادة النسخة الاحتياطية",
   databaseCleared: "تمت إزالة العناصر",
   serverSection: "Suwayomi-Server",
+  updateDownloading: "جارٍ تنزيل التحديث…",
+  updateInstalling: "جارٍ تثبيت التحديث. سيُعاد تشغيل Mihon Desktop.",
+  updateFailed: "فشل التحديث",
+  updateCheckFailed: "تعذّر البحث عن تحديثات",
+  updateCurrentVersion: "الإصدار الحالي",
   themeDarkTeal: "الأزرق المخضر الداكن",
   // Primary Navigation (Mihon official Arabic strings)
   library: "المكتبة",

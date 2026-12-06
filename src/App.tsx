@@ -9,6 +9,7 @@ import type { ReaderChanged, ReaderRequest } from "./lib/readerWindow";
 import { api } from "./lib/tauri";
 import { applyTheme } from "./theme/applyTheme";
 import Sidebar from "./components/Sidebar";
+import UpdateDialog from "./components/UpdateDialog";
 import BrowsePage from "./pages/BrowsePage";
 import HistoryPage from "./pages/HistoryPage";
 import LibraryPage from "./pages/LibraryPage";
@@ -173,6 +174,7 @@ export default function App() {
         <ConfirmHost />
       </main>
       <EngineSetupScreen />
+      <UpdateDialog />
     </div>
   );
 }

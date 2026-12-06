@@ -84,15 +84,16 @@ fn is_broken_extension_error(msg: &str) -> bool {
         && parts.last().is_some_and(|s| s.starts_with(|c: char| c.is_ascii_uppercase()))
 }
 
-/// Turns raw engine errors the user cannot act on into ones they can.
+/// Turns raw engine errors the user cannot act on into ones they can. The advice comes first
+/// because toasts truncate long messages; the raw detail follows for bug reports.
 fn explain_engine_error(msg: String) -> String {
     if is_broken_extension_error(&msg) {
         format!(
-            "This extension failed to run in the engine ({msg}). It was likely installed from its APK, \
-             which the engine converts incorrectly. Uninstall it and install it again from Browse → Extensions."
+            "Broken extension install: uninstall this extension and install it again from Browse → Extensions. \
+             (Engine error: {msg})"
         )
     } else if is_file_lock_error(&msg) {
-        format!("Windows is still holding this extension's file ({msg}). Restart Mihon Desktop, then try again.")
+        format!("Extension file still in use: restart Mihon Desktop, then try again. ({msg})")
     } else {
         msg
     }
@@ -626,7 +627,7 @@ mod tests {
     fn explains_lock_errors() {
         let raw = r"C:\x\extensions\tachiyomi-ar.manga3asq-v1.6.67.jar: The process cannot access the file because it is being used by another process".to_string();
         let out = explain_engine_error(raw);
-        assert!(out.contains("Restart Mihon Desktop"));
+        assert!(out.starts_with("Extension file still in use: restart Mihon Desktop"));
         assert!(is_file_lock_error(&out));
     }
 }
