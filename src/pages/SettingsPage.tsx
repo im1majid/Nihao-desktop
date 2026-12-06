@@ -26,7 +26,7 @@ import { checkForUpdate, useAppVersion, useUpdater } from "../lib/updater";
 import { THEME_OPTIONS, themeColors, isDarkMode } from "../theme/applyTheme";
 import { useAppStore, useM, useT, type Prefs, type SettingsSection } from "../store/useAppStore";
 import { ORIENTATIONS, READING_MODES, SCALE_TYPES, ZOOM_STARTS, type ReaderOrientation } from "../reader/settings";
-import type { Language, ReaderMode, Tracker } from "../types/manga";
+import type { CloudflareStatus, Language, ReaderMode, Tracker } from "../types/manga";
 
 type Icon = ComponentType<{ className?: string }>;
 
@@ -737,12 +737,61 @@ function SecurityScreen() {
   );
 }
 
+/** Settings → Advanced → Networking: the optional FlareSolverr-based Cloudflare bypass. */
+function CloudflarePref() {
+  const t = useT();
+  const [status, setStatus] = useState<CloudflareStatus | null>(null);
+  const busy = !!status && ["downloading", "extracting", "starting"].includes(status.state);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.getCloudflareStatus().then((s) => alive && setStatus(s)).catch(() => {});
+    void load();
+    const id = setInterval(load, busy ? 700 : 3000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [busy]);
+
+  const toggle = (on: boolean) => {
+    api
+      .setCloudflareBypass(on)
+      .then(setStatus)
+      .catch((e) => useAppStore.setState({ error: String(e) }));
+  };
+
+  const mb = (b?: number | null) => `${Math.round((b ?? 0) / 1e6)} MB`;
+  let subtitle = t("cloudflareBypassSummary");
+  if (status?.state === "downloading")
+    subtitle = `${t("cloudflareDownloading")} · ${mb(status.doneBytes)} / ${mb(status.totalBytes)}`;
+  else if (status?.state === "extracting") subtitle = `${t("cloudflareExtracting")} · ${Math.round(status.progress ?? 0)}%`;
+  else if (status?.state === "starting") subtitle = t("cloudflareStarting");
+  else if (status?.state === "running") subtitle = t("cloudflareRunning");
+  else if (status?.state === "error") subtitle = `${t("cloudflareError")}: ${status.message ?? ""}`;
+
+  const enabled = !!status?.enabled;
+  return (
+    <>
+      <SwitchPref title={t("cloudflareBypass")} subtitle={subtitle} checked={enabled} onChange={toggle} />
+      {(status?.state === "downloading" || status?.state === "extracting") && (
+        <div className="mx-6 -mt-1 mb-3 h-1 overflow-hidden rounded-full bg-m-overlay/10">
+          <div className="h-full rounded-full bg-m-primary transition-[width]" style={{ width: `${Math.round(status.progress ?? 0)}%` }} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function AdvancedScreen() {
   const { m } = useM();
   const t = useT();
   const { store, set } = usePref();
   return (
     <>
+      <Group title={m("label_network")}>
+        <CloudflarePref />
+      </Group>
       <Group title={m("label_data")}>
         <Row
           title={m("pref_clear_database")}

@@ -189,6 +189,16 @@ export interface EngineStatus {
   totalBytes?: number | null;
 }
 
+/** Optional FlareSolverr helper that lets the engine get past Cloudflare. */
+export interface CloudflareStatus {
+  enabled: boolean;
+  state: "off" | "downloading" | "extracting" | "starting" | "running" | "error";
+  progress?: number | null;
+  doneBytes?: number | null;
+  totalBytes?: number | null;
+  message?: string | null;
+}
+
 export interface TrackStatus {
   name: string;
   value: number;

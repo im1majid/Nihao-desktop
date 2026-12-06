@@ -4,6 +4,7 @@ mod db;
 mod engine_setup;
 mod error;
 mod extensions;
+mod flaresolverr;
 mod models;
 mod sources;
 mod suwayomi_process;
@@ -179,6 +180,9 @@ pub fn run() {
                 http,
                 ext_lock: tokio::sync::Mutex::new(()),
             });
+            let cloudflare = Arc::new(flaresolverr::FlareSolverrManager::new(&dir));
+            app.manage(cloudflare.clone());
+            flaresolverr::resume_on_startup(&app.state::<AppState>(), &cloudflare);
             Ok(())
         })
         // Closing the main window quits the app, pop-out reader and WebView windows included.
@@ -267,6 +271,8 @@ pub fn run() {
             ext_cmds::open_remote_manga,
             get_engine_status,
             retry_engine_setup,
+            flaresolverr::get_cloudflare_status,
+            flaresolverr::set_cloudflare_bypass,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mihon Desktop")
@@ -276,6 +282,9 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 if let Some(engine) = app_handle.try_state::<Arc<SuwayomiProcessManager>>() {
                     engine.shutdown();
+                }
+                if let Some(cloudflare) = app_handle.try_state::<Arc<flaresolverr::FlareSolverrManager>>() {
+                    cloudflare.shutdown();
                 }
             }
         });

@@ -310,7 +310,7 @@ impl SuwayomiProcessManager {
 /// A job object with KILL_ON_JOB_CLOSE. Its handle is closed by Windows when this process ends
 /// (normal exit, crash or End Task), which kills every process in the job.
 #[cfg(windows)]
-mod job {
+pub(crate) mod job {
     use std::os::windows::io::AsRawHandle;
     use std::process::Child;
     use windows_sys::Win32::Foundation::HANDLE;

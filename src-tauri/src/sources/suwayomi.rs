@@ -92,6 +92,9 @@ fn explain_engine_error(msg: String) -> String {
             "Broken extension install: uninstall this extension and install it again from Browse → Extensions. \
              (Engine error: {msg})"
         )
+    } else if msg.contains("Cloudflare bypass currently disabled") {
+        // Matched in the UI (src/lib/errors.ts) to show it in the app language.
+        "This source is protected by Cloudflare. Turn on Cloudflare bypass in Settings → Advanced, then try again.".into()
     } else if is_file_lock_error(&msg) {
         format!("Extension file still in use: restart Mihon Desktop, then try again. ({msg})")
     } else {

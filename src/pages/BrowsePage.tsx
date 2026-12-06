@@ -1,3 +1,4 @@
+import { isCloudflareError, localizeError, openCloudflareSettings } from "../lib/errors";
 import {
   ArrowDown,
   ArrowLeft,
@@ -317,6 +318,7 @@ function GlobalSearchView({
     setGlobalSearchScroll,
     runGlobalSearch,
     hideInLibraryItems,
+    language,
   } = useAppStore();
   const { query, submittedQuery, chip, rows, scrollTop, runId } = globalSearch;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -457,7 +459,14 @@ function GlobalSearchView({
                   )}
                 </div>
                 {r.status === "pending" ? null : r.error ? (
-                  <p className="text-xs text-m-error">{r.error}</p>
+                  <p className="text-xs text-m-error">
+                    {localizeError(language, r.error)}
+                    {isCloudflareError(r.error) && (
+                      <button onClick={openCloudflareSettings} className="ms-2 font-medium text-m-primary hover:underline">
+                        {t("openSettings")}
+                      </button>
+                    )}
+                  </p>
                 ) : r.items.length === 0 ? (
                   <p className="text-xs text-m-muted">{t("noResults")}</p>
                 ) : (

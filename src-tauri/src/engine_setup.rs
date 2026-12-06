@@ -53,7 +53,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn sha256_file(path: &Path) -> io::Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -69,7 +69,7 @@ fn sha256_file(path: &Path) -> io::Result<String> {
 
 /// Downloads `url` to `dest` (via `dest.part`), verifying size and SHA-256. A file already at
 /// `dest` with the right checksum (an earlier, interrupted setup) is reused.
-async fn download(
+pub(crate) async fn download(
     client: &reqwest::Client,
     url: &str,
     dest: &Path,
@@ -125,11 +125,16 @@ async fn download(
 /// Extracts the Temurin zip into `target`, dropping its single top-level folder
 /// (`jdk-25.0.5.1+2-jre/`).
 fn extract_jre(zip_path: &Path, target: &Path, progress: &impl Progress) -> Result<(), String> {
+    extract_zip_strip_top(zip_path, target, progress)
+}
+
+/// Extracts a zip whose entries all sit in one top-level folder into `target`, dropping that folder.
+pub(crate) fn extract_zip_strip_top(zip_path: &Path, target: &Path, progress: &impl Progress) -> Result<(), String> {
     let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Bad JRE archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Bad archive: {e}"))?;
     let count = archive.len();
     for i in 0..count {
-        let mut entry = archive.by_index(i).map_err(|e| format!("Bad JRE archive: {e}"))?;
+        let mut entry = archive.by_index(i).map_err(|e| format!("Bad archive: {e}"))?;
         let Some(inner) = entry.enclosed_name() else { continue };
         // Strip the top-level folder; refuse anything that isn't a plain relative path.
         let rel: PathBuf = inner.components().skip(1).collect();

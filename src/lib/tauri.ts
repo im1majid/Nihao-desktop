@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   Category,
   Chapter,
+  CloudflareStatus,
   EngineStatus,
   ExtensionRepo,
   ExtensionsPayload,
@@ -155,4 +156,6 @@ export const api = {
     call<MangaDetail>("open_remote_manga", { sourceId, mangaUrl }),
   getEngineStatus: () => call<EngineStatus>("get_engine_status"),
   retryEngineSetup: () => call<void>("retry_engine_setup"),
+  getCloudflareStatus: () => call<CloudflareStatus>("get_cloudflare_status"),
+  setCloudflareBypass: (enabled: boolean) => call<CloudflareStatus>("set_cloudflare_bypass", { enabled }),
 };

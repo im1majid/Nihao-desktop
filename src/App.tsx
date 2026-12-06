@@ -6,6 +6,7 @@ import EngineSetupScreen from "./components/EngineSetupScreen";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ui";
 import type { ReaderChanged, ReaderRequest } from "./lib/readerWindow";
+import { isCloudflareError, localizeError, openCloudflareSettings } from "./lib/errors";
 import { api } from "./lib/tauri";
 import { applyTheme } from "./theme/applyTheme";
 import Sidebar from "./components/Sidebar";
@@ -17,7 +18,7 @@ import MangaDetailPage from "./pages/MangaDetailPage";
 import MorePage from "./pages/MorePage";
 import ReaderPage from "./pages/ReaderPage";
 import UpdatesPage from "./pages/UpdatesPage";
-import { useAppStore } from "./store/useAppStore";
+import { useAppStore, useT } from "./store/useAppStore";
 
 export default function App() {
   const {
@@ -180,10 +181,17 @@ export default function App() {
 }
 
 function ErrorBanner({ error, onClose }: { error: string | null; onClose: () => void }) {
+  const language = useAppStore((s) => s.language);
+  const t = useT();
   if (!error) return null;
   return (
     <div className="absolute bottom-4 start-1/2 z-50 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-xl border border-m-error/40 bg-m-high px-4 py-2.5 text-sm text-m-error shadow-xl rtl:translate-x-1/2">
-      <span className="select-text">{error}</span>
+      <span className="select-text">{localizeError(language, error)}</span>
+      {isCloudflareError(error) && (
+        <button onClick={openCloudflareSettings} className="shrink-0 rounded-full px-2 py-1 font-medium text-m-primary hover:bg-m-overlay/10">
+          {t("openSettings")}
+        </button>
+      )}
       <button onClick={onClose} className="rounded-full p-0.5 hover:bg-m-overlay/10" aria-label="Dismiss">
         <X className="size-4" />
       </button>
