@@ -239,7 +239,7 @@ export interface TrackSearchResult {
 }
 
 export interface MangaTracking {
-  /** False for local/MangaDex entries: Suwayomi can only track its own entries. */
+  /** False for local entries: Suwayomi can only track its own entries. */
   supported: boolean;
   trackers: Tracker[];
   records: TrackRecord[];

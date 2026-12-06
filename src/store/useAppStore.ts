@@ -586,7 +586,7 @@ export const useAppStore = create<AppStore>()(
         sidebarCollapsed: false,
         downloadedOnly: false,
         incognitoMode: false,
-        pinnedSourceIds: ["mangadex"],
+        pinnedSourceIds: [],
         disabledSourceIds: [],
         disabledLanguages: [],
         librarySort: "title",

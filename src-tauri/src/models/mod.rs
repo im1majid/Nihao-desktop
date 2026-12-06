@@ -281,7 +281,7 @@ pub struct TrackSearchResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MangaTracking {
-    /// False for local/MangaDex entries: Suwayomi can only track its own entries.
+    /// False for local entries: Suwayomi can only track its own entries.
     pub supported: bool,
     pub trackers: Vec<Tracker>,
     pub records: Vec<TrackRecord>,

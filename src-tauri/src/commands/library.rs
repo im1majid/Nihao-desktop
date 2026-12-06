@@ -180,14 +180,10 @@ pub async fn refresh_manga(state: State<'_, AppState>, manga_id: i64) -> AppResu
 /// The entry's page on its source website (Mihon's WebView / Share).
 #[tauri::command]
 pub async fn get_manga_web_url(state: State<'_, AppState>, manga_id: i64) -> AppResult<Option<String>> {
-    let manga = state.db.with(|c| queries::get_manga_by_id(c, manga_id))?;
     if let Some(sid) = crate::commands::tracking::suwayomi_id_of(&state, manga_id)? {
         return state.sources.suwayomi_bridge().manga_web_url(sid).await;
     }
-    Ok(match manga.source_id.as_str() {
-        "mangadex" => Some(format!("https://mangadex.org/title/{}", manga.url)),
-        _ => None,
-    })
+    Ok(None)
 }
 
 #[tauri::command]

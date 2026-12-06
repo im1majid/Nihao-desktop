@@ -7,7 +7,7 @@ use std::{path::Path, sync::Mutex};
 
 const SCHEMA: &str = include_str!("schema.sql");
 /// Bump when schema.sql changes; add a `if version < N { ... }` step in `migrate`.
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -44,6 +44,11 @@ fn migrate(conn: &Connection) -> AppResult<()> {
     add_column_if_missing(conn, "chapters", "scanlator", "TEXT")?;
     add_column_if_missing(conn, "chapters", "downloaded", "INTEGER NOT NULL DEFAULT 0")?;
     add_column_if_missing(conn, "mangas", "notes", "TEXT NOT NULL DEFAULT ''")?;
+    // v4: the built-in MangaDex source was removed (use the MangaDex extension instead). Drop its
+    // cached browse entries and their chapters/history; library entries are kept for the user.
+    if version < 4 {
+        conn.execute("DELETE FROM mangas WHERE source_id = 'mangadex' AND favorite_at IS NULL", [])?;
+    }
     if version < SCHEMA_VERSION {
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     }

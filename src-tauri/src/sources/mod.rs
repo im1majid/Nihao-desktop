@@ -1,5 +1,4 @@
 pub mod local;
-pub mod mangadex;
 pub mod suwayomi;
 pub mod suwayomi_track;
 
@@ -97,7 +96,6 @@ impl SourceRegistry {
             suwayomi_url: RwLock::new(DEFAULT_SUWAYOMI_URL.to_string()),
         };
         r.register(Arc::new(local::LocalSource));
-        r.register(Arc::new(mangadex::MangaDexSource::new(http)));
         r
     }
 

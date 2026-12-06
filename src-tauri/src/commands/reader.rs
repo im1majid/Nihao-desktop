@@ -130,8 +130,5 @@ pub async fn get_chapter_web_url(state: State<'_, AppState>, chapter_id: i64) ->
         let Ok(sid) = chapter.url.parse::<i64>() else { return Ok(None) };
         return state.sources.suwayomi_bridge().chapter_web_url(sid).await;
     }
-    Ok(match source_id.as_str() {
-        "mangadex" => Some(format!("https://mangadex.org/chapter/{}", chapter.url)),
-        _ => None,
-    })
+    Ok(None)
 }

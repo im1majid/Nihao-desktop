@@ -88,11 +88,7 @@ async fn serve(state: &AppState, path: &str, query: Option<&str>) -> AppResult<S
             let img = state
                 .cache
                 .get_or_try_load(key, async move {
-                    let mut req = http.get(&url);
-                    if url.contains("uploads.mangadex.org") {
-                        req = req.header("Referer", "https://mangadex.org/");
-                    }
-                    let bytes = req.send().await?.error_for_status()?.bytes().await?.to_vec();
+                    let bytes = http.get(&url).send().await?.error_for_status()?.bytes().await?.to_vec();
                     let mime = sources::sniff_mime(&bytes);
                     Ok(sources::ImageData { bytes, mime })
                 })
