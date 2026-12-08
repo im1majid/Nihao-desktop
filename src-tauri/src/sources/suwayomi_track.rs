@@ -170,6 +170,13 @@ impl SuwayomiBridge {
         Ok(())
     }
 
+    /// Pulls the record's current state (status, chapters, score, dates) from the tracker's site.
+    pub async fn fetch_track(&self, record_id: i64) -> AppResult<TrackRecord> {
+        let q = format!("mutation($id: Int!) {{ fetchTrack(input: {{ recordId: $id }}) {{ trackRecord {{ {RECORD_FIELDS} }} }} }}");
+        let d = self.graphql(&q, json!({ "id": record_id }), LONG).await?;
+        Ok(Self::map_record(&d["fetchTrack"]["trackRecord"]))
+    }
+
     pub async fn unbind_track(&self, record_id: i64, delete_remote: bool) -> AppResult<()> {
         let q = "mutation($id: Int!, $d: Boolean) { unbindTrack(input: { recordId: $id, deleteRemoteTrack: $d }) { trackRecord { id } } }";
         self.graphql(q, json!({ "id": record_id, "d": delete_remote }), LONG).await?;

@@ -126,6 +126,8 @@ export const api = {
     call<number>("update_track", { mangaId, recordId, patch }),
   unbindTrack: (recordId: number, deleteRemote = false) => call<void>("unbind_track", { recordId, deleteRemote }),
   syncTracking: (mangaId: number) => call<number>("sync_tracking", { mangaId }),
+  /** Pulls status, chapters, score and dates from the trackers' sites. */
+  refreshTracking: (mangaId: number) => call<{ marked: number; failed: string[] }>("refresh_tracking", { mangaId }),
 
   // System
   openUrl: (url: string) => call<void>("open_url", { url }),

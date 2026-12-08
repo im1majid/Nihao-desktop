@@ -189,6 +189,42 @@ pub async fn unbind_track(state: State<'_, AppState>, record_id: i64, delete_rem
         .await
 }
 
+/// What a tracker refresh did.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackRefresh {
+    /// Local chapters that became read from the trackers' chapter numbers.
+    pub marked: usize,
+    /// Names of the trackers that could not be reached.
+    pub failed: Vec<String>,
+}
+
+/// Mihon's RefreshTracks: pulls every bound record of a logged-in tracker from the tracker's site,
+/// then marks local chapters the trackers have already counted as read.
+#[tauri::command]
+pub async fn refresh_tracking(state: State<'_, AppState>, manga_id: i64) -> AppResult<TrackRefresh> {
+    let Some(sid) = suwayomi_id_of(&state, manga_id)? else {
+        return Ok(TrackRefresh { marked: 0, failed: Vec::new() });
+    };
+    let bridge = state.sources.suwayomi_bridge();
+    let trackers = bridge.trackers().await?;
+    let records = bridge.track_records(sid).await?;
+    let mut failed = Vec::new();
+    let mut last = 0.0_f64;
+    for record in &records {
+        let Some(tracker) = trackers.iter().find(|t| t.id == record.tracker_id && t.is_logged_in) else { continue };
+        match bridge.fetch_track(record.id).await {
+            Ok(fresh) => last = last.max(fresh.last_chapter_read),
+            Err(e) => {
+                eprintln!("[tracking] could not refresh {}: {e}", tracker.name);
+                failed.push(tracker.name.clone());
+            }
+        }
+    }
+    let marked = pull_progress(&state, manga_id, last).await?;
+    Ok(TrackRefresh { marked, failed })
+}
+
 /// Sends this entry's progress to its bound trackers, as Mihon's TrackChapter does after reading
 /// or marking chapters read: every logged-in tracker behind the highest read chapter number gets
 /// it. Returns how many trackers were updated.

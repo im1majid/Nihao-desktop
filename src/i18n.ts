@@ -5,6 +5,7 @@ export type { MKey, MPKey };
 
 const en = {
   trackingSynced: "Tracker progress updated",
+  trackingRefreshFailed: "Couldn't refresh: {0}",
   openInSeparateWindow: "Open in separate window",
   returnToMainWindow: "Return to main window",
   alwaysOnTop: "Always on top",
@@ -207,6 +208,7 @@ const ar: Record<TKey, string> = {
   returnToMainWindow: "العودة إلى النافذة الرئيسية",
   alwaysOnTop: "دائمًا في المقدمة",
   trackingSynced: "تم تحديث التقدم في المتتبعات",
+  trackingRefreshFailed: "تعذّر التحديث: {0}",
   downloadQueued: "أضيفت إلى قائمة التنزيل",
   trackingUnsupported: "التتبع متاح للعناصر من مصادر Suwayomi (الامتدادات المثبتة). لا يمكن تتبع العناصر المحلية.",
   waitingForBrowser: "أكمل تسجيل الدخول في المتصفح. ستتحدث هذه النافذة عند الانتهاء.",

@@ -1,6 +1,6 @@
-import { EyeOff, Loader2, MoreVertical, Search } from "lucide-react";
+import { EyeOff, Loader2, MoreVertical, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { MKey } from "../i18n";
+import { t as translate, type MKey } from "../i18n";
 import { formatAbsoluteDate } from "../lib/format";
 import { api, getProxyUrl } from "../lib/tauri";
 import { useAppStore, useM, useT } from "../store/useAppStore";
@@ -176,6 +176,7 @@ export function TrackingSheet({ mangaId, mangaTitle, onClose }: { mangaId: numbe
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -190,6 +191,28 @@ export function TrackingSheet({ mangaId, mangaTitle, onClose }: { mangaId: numbe
   useEffect(() => {
     void load();
   }, [load, trackingRev]);
+
+  /** Mihon's RefreshTracks: pull status, chapters, score and dates from the trackers' sites. */
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const { marked, failed } = await api.refreshTracking(mangaId);
+      await load();
+      const store = useAppStore.getState();
+      // Chapters the trackers already counted became read here.
+      if (marked > 0) await Promise.all([store.refreshDetail(), store.loadLibrary()]);
+      if (failed.length > 0) store.showToast(translate(store.language, "trackingRefreshFailed").replace("{0}", failed.join(", ")));
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setRefreshing(false);
+    }
+  }, [mangaId, load]);
+
+  // Mihon refreshes the trackers each time the sheet opens.
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const patch = async (record: TrackRecord, p: TrackPatch) => {
     try {
@@ -210,7 +233,26 @@ export function TrackingSheet({ mangaId, mangaTitle, onClose }: { mangaId: numbe
   };
 
   return (
-    <Dialog title={m("manga_tracking_tab")} onClose={onClose} wide>
+    <Dialog
+      title={
+        <span className="flex items-center gap-2">
+          <span className="flex-1">{m("manga_tracking_tab")}</span>
+          {data?.supported && data.records.some((r) => loggedIn.some((tr) => tr.id === r.trackerId)) && (
+            <button
+              onClick={() => void refresh()}
+              disabled={refreshing}
+              title={m("action_webview_refresh")}
+              aria-label={m("action_webview_refresh")}
+              className="rounded-full p-2 text-m-text hover:bg-m-overlay/10 disabled:opacity-60"
+            >
+              <RefreshCw className={`size-5 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
+          )}
+        </span>
+      }
+      onClose={onClose}
+      wide
+    >
       {!data && !error && (
         <div className="flex justify-center py-8">
           <Loader2 className="size-6 animate-spin text-m-primary" />

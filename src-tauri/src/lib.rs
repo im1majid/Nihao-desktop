@@ -251,6 +251,7 @@ pub fn run() {
             tracking::update_track,
             tracking::unbind_track,
             tracking::sync_tracking,
+            tracking::refresh_tracking,
             system::open_url,
             system::write_text_file,
             system::read_text_file,
