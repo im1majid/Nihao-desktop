@@ -40,7 +40,7 @@ export default function UpdateDialog() {
         )
       }
     >
-      <p className="text-base text-m-text">Mihon Desktop {update.version}</p>
+      <p className="text-base text-m-text">Nihao {update.version}</p>
       {appVersion && (
         <p className="mb-4">
           {t("updateCurrentVersion")}: {appVersion}

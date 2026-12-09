@@ -207,7 +207,7 @@ pub async fn export_backup(state: State<'_, AppState>) -> AppResult<String> {
 #[tauri::command]
 pub async fn import_backup(state: State<'_, AppState>, json: String) -> AppResult<usize> {
     let backup: crate::db::backup::Backup =
-        serde_json::from_str(&json).map_err(|e| AppError::InvalidInput(format!("not a Mihon Desktop backup: {e}")))?;
+        serde_json::from_str(&json).map_err(|e| AppError::InvalidInput(format!("not a Nihao backup: {e}")))?;
     state.db.with(|c| crate::db::backup::import(c, &backup))
 }
 

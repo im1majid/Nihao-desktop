@@ -51,12 +51,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "Mihon Desktop ${{ github.ref_name }}"
+          releaseName: "Nihao ${{ github.ref_name }}"
           releaseBody: |
-            Unofficial Windows desktop port inspired by [Mihon](https://github.com/mihonapp/mihon).
+            Unofficial Windows manga reader based on [Mihon](https://github.com/mihonapp/mihon).
 
-            **Install:** download `Mihon.Desktop_*_x64-setup.exe` below and run it. On first launch the app
+            **Install:** download `Nihao_*_x64-setup.exe` below and run it. On first launch the app
             downloads its manga engine (Suwayomi-Server + Java runtime, about 230 MB) once.
+
+            Coming from Mihon Desktop? Open Nihao once and your library and settings move over automatically,
+            then uninstall Mihon Desktop from Windows Settings → Apps.
 
             Verify downloads with `Checksums.sha256`.
           releaseDraft: true
@@ -69,7 +72,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $files = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe, src-tauri/target/release/bundle/msi/*.msi
-          # GitHub stores "Mihon Desktop_..." as "Mihon.Desktop_...", so list the names as uploaded.
+          # GitHub stores spaces in asset names as dots, so list the names as uploaded.
           $lines = $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), ($_.Name -replace ' ', '.') }
           [IO.File]::WriteAllText("Checksums.sha256", ($lines -join "`n") + "`n")
           Get-Content Checksums.sha256

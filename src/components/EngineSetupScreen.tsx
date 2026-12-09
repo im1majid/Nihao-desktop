@@ -3,11 +3,11 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/tauri";
 import { useAppStore } from "../store/useAppStore";
 import type { EngineStatus } from "../types/manga";
-import MihonLogo from "./MihonLogo";
+import NihaoLogo from "./NihaoLogo";
 
 const TEXT = {
   en: {
-    title: "Setting up Mihon Desktop",
+    title: "Setting up Nihao",
     subtitle: "One-time setup: downloading the manga engine (Suwayomi-Server and a Java runtime, about 230 MB).",
     download: "Downloading manga engine…",
     extract: "Installing Java runtime…",
@@ -17,7 +17,7 @@ const TEXT = {
     retry: "Retry",
   },
   ar: {
-    title: "إعداد Mihon Desktop",
+    title: "إعداد نيهاو",
     subtitle: "إعداد لمرة واحدة: تنزيل محرك المانجا (Suwayomi-Server وبيئة Java، حوالي 230 ميجابايت).",
     download: "جارٍ تنزيل محرك المانجا…",
     extract: "جارٍ تثبيت بيئة Java…",
@@ -84,7 +84,7 @@ export default function EngineSetupScreen() {
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-m-bg">
       <div className="flex w-full max-w-md flex-col items-center px-8 text-center">
-        <MihonLogo className="size-20 text-m-primary" />
+        <NihaoLogo className="size-20 text-m-primary" />
         <h1 className="mt-6 text-xl font-semibold text-m-text">{tx.title}</h1>
         <p className="mt-2 text-sm text-m-muted">{tx.subtitle}</p>
 

@@ -15,7 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import MihonLogo from "../components/MihonLogo";
+import NihaoLogo from "../components/NihaoLogo";
 import Switch from "../components/Switch";
 import { TrackerLoginDialog, TrackerLogo } from "../components/Tracking";
 import { CheckboxRow, Dialog, RadioRow, TextButton } from "../components/ui";
@@ -24,7 +24,7 @@ import { DATE_FORMATS, formatAbsoluteDate, formatDate } from "../lib/format";
 import { api, pickOpenFile, pickSavePath } from "../lib/tauri";
 import { checkForUpdate, useAppVersion, useUpdater } from "../lib/updater";
 import { THEME_OPTIONS, themeColors, isDarkMode } from "../theme/applyTheme";
-import { useAppStore, useM, useT, type Prefs, type SettingsSection } from "../store/useAppStore";
+import { SETTINGS_KEY, useAppStore, useM, useT, type Prefs, type SettingsSection } from "../store/useAppStore";
 import { ORIENTATIONS, READING_MODES, SCALE_TYPES, ZOOM_STARTS, type ReaderOrientation } from "../reader/settings";
 import type { CloudflareStatus, Language, ReaderMode, Tracker } from "../types/manga";
 
@@ -644,14 +644,14 @@ function DataScreen() {
   const [busy, setBusy] = useState(false);
 
   const createBackup = async () => {
-    const name = `mihon-desktop_${new Date().toISOString().slice(0, 10)}.json`;
+    const name = `nihao_${new Date().toISOString().slice(0, 10)}.json`;
     const path = await pickSavePath(name, "json");
     if (!path) return;
     setBusy(true);
     try {
       const backup = JSON.parse(await api.exportBackup());
       const settings = Object.fromEntries(
-        Object.entries(JSON.parse(localStorage.getItem("mihon-desktop-settings") ?? "{}").state ?? {}),
+        Object.entries(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}").state ?? {}),
       );
       await api.writeTextFile(path, JSON.stringify({ ...backup, settings }, null, 2));
       store.showToast(t("backupCreated"));
@@ -860,19 +860,18 @@ function AboutScreen() {
       .catch((e) => useAppStore.setState({ error: `${t("updateCheckFailed")}: ${e}` }));
   };
   const links: { label: string; url: string }[] = [
-    // This app's own repository (releases, issues), then the original Mihon for Android.
+    // This app's own repository (releases, issues), then the original Mihon for Android it is based on.
     { label: "GitHub", url: "https://github.com/im1majid/mihon-desktop" },
     { label: "Mihon (Android)", url: "https://github.com/mihonapp/mihon" },
-    { label: m("website"), url: "https://mihon.app" },
     { label: "Suwayomi-Server", url: "https://github.com/Suwayomi/Suwayomi-Server" },
   ];
   return (
     <>
       <div className="flex justify-center border-b border-m-overlay/5 py-8">
-        <MihonLogo className="size-16 text-m-text" />
+        <NihaoLogo className="size-16 text-m-text" />
       </div>
       <Group>
-        <Row title={m("version")} subtitle={`Mihon Desktop ${appVersion}`} />
+        <Row title={m("version")} subtitle={`Nihao ${appVersion}`} />
         <Row title={m("check_for_updates")} onClick={checking ? undefined : onCheck} subtitle={checking ? "…" : undefined} />
         {status?.version && <Row title="Suwayomi-Server" subtitle={status.version} />}
       </Group>
@@ -939,7 +938,7 @@ export default function SettingsPage({ onBack }: { onBack: () => void }) {
               <div className="min-w-0">
                 <p className="truncate text-base text-m-text">{m(title)}</p>
                 <p className="truncate text-sm text-m-muted">
-                  {summary ? m(summary) : `Mihon Desktop ${appVersion}`}
+                  {summary ? m(summary) : `Nihao ${appVersion}`}
                 </p>
               </div>
             </button>

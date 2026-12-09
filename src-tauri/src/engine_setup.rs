@@ -1,7 +1,7 @@
 //! First-run engine bootstrapper.
 //!
 //! The installer no longer ships Suwayomi-Server and a Java runtime. On first launch they are
-//! downloaded from their official GitHub releases into `%APPDATA%\app.mihon.desktop\engine\`,
+//! downloaded from their official GitHub releases into `%APPDATA%\app.nihao.desktop\engine\`,
 //! checked against pinned SHA-256 sums, and laid out exactly like the old bundled folder:
 //!
 //! ```text
@@ -164,7 +164,7 @@ pub async fn install(engine_dir: &Path, java_rel: &str, progress: impl Progress 
     fs::create_dir_all(&downloads).map_err(|e| format!("Couldn't create {}: {e}", downloads.display()))?;
 
     let client = reqwest::Client::builder()
-        .user_agent(concat!("MihonDesktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Nihao/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(60))
         .build()

@@ -66,7 +66,7 @@ pub async fn tracker_login_oauth(state: State<'_, AppState>, tracker_id: i64) ->
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let redirect = format!("http://127.0.0.1:{port}/tracker-oauth");
-    let oauth_state = serde_json::json!({ "redirectUrl": redirect, "clientName": "Mihon Desktop" }).to_string();
+    let oauth_state = serde_json::json!({ "redirectUrl": redirect, "clientName": "Nihao" }).to_string();
     let sep = if auth_url.contains('?') { '&' } else { '?' };
     open_external(&format!("{auth_url}{sep}state={}", percent_encode(&oauth_state)))?;
 
@@ -327,9 +327,9 @@ async fn wait_for_callback(listener: TcpListener, port: u16) -> AppResult<String
                 .await;
             continue;
         }
-        let body = "<!doctype html><meta charset=utf-8><title>Mihon Desktop</title>\
+        let body = "<!doctype html><meta charset=utf-8><title>Nihao</title>\
             <body style=\"font-family:system-ui;background:#111414;color:#E1E3E3;display:grid;place-items:center;height:100vh;margin:0\">\
-            <p>Logged in. You can close this tab and return to Mihon Desktop.</p></body>";
+            <p>Logged in. You can close this tab and return to Nihao.</p></body>";
         let resp = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()

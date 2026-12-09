@@ -96,7 +96,7 @@ fn explain_engine_error(msg: String) -> String {
         // Matched in the UI (src/lib/errors.ts) to show it in the app language.
         "This source is protected by Cloudflare. Turn on Cloudflare bypass in Settings → Advanced, then try again.".into()
     } else if is_file_lock_error(&msg) {
-        format!("Extension file still in use: restart Mihon Desktop, then try again. ({msg})")
+        format!("Extension file still in use: restart Nihao, then try again. ({msg})")
     } else {
         msg
     }
@@ -321,7 +321,7 @@ impl SuwayomiBridge {
         .to_string();
         let map = r#"{"0":["variables.file"]}"#;
 
-        let boundary = "----mihondesktopboundary7MA4YWxkTrZu0gW";
+        let boundary = "----nihaoboundary7MA4YWxkTrZu0gW";
         let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 512);
         body.extend_from_slice(
             format!(
@@ -630,7 +630,7 @@ mod tests {
     fn explains_lock_errors() {
         let raw = r"C:\x\extensions\tachiyomi-ar.manga3asq-v1.6.67.jar: The process cannot access the file because it is being used by another process".to_string();
         let out = explain_engine_error(raw);
-        assert!(out.starts_with("Extension file still in use: restart Mihon Desktop"));
+        assert!(out.starts_with("Extension file still in use: restart Nihao"));
         assert!(is_file_lock_error(&out));
     }
 }

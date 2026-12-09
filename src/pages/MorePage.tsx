@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState, type ComponentType } from "react";
-import MihonLogo from "../components/MihonLogo";
+import NihaoLogo from "../components/NihaoLogo";
 import SettingsPage from "./SettingsPage";
 import Switch from "../components/Switch";
 import { useAppStore, useT } from "../store/useAppStore";
@@ -266,9 +266,9 @@ export default function MorePage() {
         </header>
         <div className="max-w-lg space-y-4 p-6">
           <div className="flex items-center gap-4">
-            <MihonLogo className="size-12 text-m-primary" />
+            <NihaoLogo className="size-12 text-m-primary" />
             <div>
-              <p className="text-lg font-semibold text-m-text">Mihon Desktop</p>
+              <p className="text-lg font-semibold text-m-text">Nihao</p>
               <p className="text-xs text-m-muted">v0.1.0 · Tauri v2 + Rust</p>
             </div>
           </div>
@@ -309,9 +309,9 @@ export default function MorePage() {
   return (
     <div className="h-full overflow-y-auto bg-m-bg">
       <div className="mx-auto max-w-2xl pb-8">
-        {/* Centered Mihon み Logo Header */}
+        {/* Centered app logo header */}
         <div className="flex flex-col items-center justify-center border-b border-m-overlay/5 py-8">
-          <MihonLogo className="size-16 text-m-text" />
+          <NihaoLogo className="size-16 text-m-text" />
         </div>
 
         {/* Toggles */}
