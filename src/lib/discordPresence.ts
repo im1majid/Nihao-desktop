@@ -38,6 +38,7 @@ export function useDiscordPresence() {
         chapterNumber: chapter.chapterNumber,
         chapterTitle: chapter.name || null,
         coverUrl: cover,
+        mangaId: chapter.mangaId,
         page: total > 0 ? Math.min(page + 1, total) : 0,
         totalPages: total,
         isReading: true,
