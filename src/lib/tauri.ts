@@ -160,4 +160,22 @@ export const api = {
   retryEngineSetup: () => call<void>("retry_engine_setup"),
   getCloudflareStatus: () => call<CloudflareStatus>("get_cloudflare_status"),
   setCloudflareBypass: (enabled: boolean) => call<CloudflareStatus>("set_cloudflare_bypass", { enabled }),
+
+  // Discord Rich Presence (best-effort: callers ignore failures)
+  setDiscordRpcEnabled: (enabled: boolean, showIdle: boolean) =>
+    call<void>("set_discord_rpc_enabled", { enabled, showIdle }),
+  updateDiscordPresence: (payload: DiscordPresencePayload) => call<void>("update_discord_presence", { payload }),
+  clearDiscordPresence: () => call<void>("clear_discord_presence"),
 };
+
+/** What the reader reports to Discord (`update_discord_presence`). */
+export interface DiscordPresencePayload {
+  mangaTitle: string;
+  chapterNumber: number;
+  chapterTitle?: string | null;
+  coverUrl?: string | null;
+  /** 1-based. */
+  page: number;
+  totalPages: number;
+  isReading: boolean;
+}

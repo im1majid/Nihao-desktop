@@ -6,6 +6,7 @@ import { Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ui";
+import { useDiscordPresence } from "./lib/discordPresence";
 import { type ReaderRequest } from "./lib/readerWindow";
 import { api } from "./lib/tauri";
 import ReaderPage from "./pages/ReaderPage";
@@ -14,6 +15,9 @@ import { applyTheme } from "./theme/applyTheme";
 
 export default function PopoutReader() {
   const { language, themeId, themeMode, pureBlack, secureScreen, incognitoMode, reader, error, clearError } = useAppStore();
+
+  // Discord Rich Presence for the pop-out reader (cleared when this window closes).
+  useDiscordPresence();
 
   useEffect(() => {
     document.documentElement.lang = language;

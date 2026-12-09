@@ -1,6 +1,7 @@
 mod cache;
 mod commands;
 mod db;
+mod discord_rpc;
 mod engine_setup;
 mod error;
 mod extensions;
@@ -12,6 +13,7 @@ mod suwayomi_process;
 use cache::PageCache;
 use commands::{extensions as ext_cmds, library, reader, system, tracking, window};
 use db::{queries, Db};
+use discord_rpc::DiscordRpc;
 use error::{AppError, AppResult};
 use sources::SourceRegistry;
 use std::sync::Arc;
@@ -166,6 +168,8 @@ pub fn run() {
             let suwayomi_url = sources.suwayomi_url();
             let engine = Arc::new(SuwayomiProcessManager::new());
             app.manage(engine.clone());
+            // Discord Rich Presence: idle until Settings turns it on.
+            app.manage(Arc::new(DiscordRpc::new()));
             engine.start_in_background(LaunchConfig {
                 http: http.clone(),
                 bundled_dir: SuwayomiProcessManager::resolve_bundled_dir(app.handle()),
@@ -187,8 +191,14 @@ pub fn run() {
         })
         // Closing the main window quits the app, pop-out reader and WebView windows included.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                // A closed window (e.g. the pop-out reader) takes its Discord presence with it.
+                if let Some(rpc) = window.app_handle().try_state::<Arc<DiscordRpc>>() {
+                    rpc.clear(window.label());
+                }
+                if window.label() == "main" {
+                    window.app_handle().exit(0);
+                }
             }
         })
         // Zero-Base64 image delivery: <img src="manga://localhost/page/{chapter}/{index}">
@@ -274,6 +284,9 @@ pub fn run() {
             retry_engine_setup,
             flaresolverr::get_cloudflare_status,
             flaresolverr::set_cloudflare_bypass,
+            discord_rpc::set_discord_rpc_enabled,
+            discord_rpc::update_discord_presence,
+            discord_rpc::clear_discord_presence,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mihon Desktop")
@@ -286,6 +299,10 @@ pub fn run() {
                 }
                 if let Some(cloudflare) = app_handle.try_state::<Arc<flaresolverr::FlareSolverrManager>>() {
                     cloudflare.shutdown();
+                }
+                // Clears the Discord activity (bounded wait, never blocks quitting).
+                if let Some(rpc) = app_handle.try_state::<Arc<DiscordRpc>>() {
+                    rpc.shutdown();
                 }
             }
         });
