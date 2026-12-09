@@ -174,6 +174,8 @@ export interface DiscordPresencePayload {
   chapterNumber: number;
   chapterTitle?: string | null;
   coverUrl?: string | null;
+  /** Lets the backend find a public cover (tracker links) when `coverUrl` is a local one. */
+  mangaId?: number | null;
   /** 1-based. */
   page: number;
   totalPages: number;

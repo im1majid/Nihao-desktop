@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::Manager;
 
 // ============================================================================================
 //  PASTE YOUR DISCORD APPLICATION ID HERE
@@ -25,11 +26,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 // ============================================================================================
 pub const DISCORD_CLIENT_ID: &str = "1580170408253071382";
 
-/// Art asset key uploaded under Rich Presence -> Art Assets in the Developer Portal.
-const LOGO_ASSET: &str = "nihao_logo";
+/// The app logo, served from GitHub so it shows without uploading any Art Asset to the portal.
+const LOGO_ASSET: &str = "https://raw.githubusercontent.com/im1majid/Nihao-desktop/main/src-tauri/icons/128x128@2x.png";
 const APP_NAME: &str = "Nihao";
-const GITHUB_URL: &str = "https://github.com/im1majid/mihon-desktop";
-const BUTTON_LABEL: &str = "Get Nihao";
+const GITHUB_URL: &str = "https://github.com/im1majid/Nihao-desktop";
+const BUTTON_LABEL: &str = "Download it for yourself";
 
 /// Discord activity types: 0 Playing, 2 Listening, 3 Watching, 5 Competing ("Reading" doesn't exist).
 const ACTIVITY_WATCHING: u8 = 3;
@@ -53,6 +54,9 @@ pub struct DiscordPresencePayload {
     pub chapter_title: Option<String>,
     #[serde(default)]
     pub cover_url: Option<String>,
+    /// The app's manga id, used to find a public cover (tracker links) when `cover_url` is local.
+    #[serde(default)]
+    pub manga_id: Option<i64>,
     /// 1-based page being read.
     #[serde(default)]
     pub page: u32,
@@ -84,6 +88,8 @@ struct Shared {
     worker_running: bool,
     /// Set by the worker once it has cleared and closed after `shutdown`.
     finished: bool,
+    /// Public cover per manga title: Some(url) found, None looked up without a match.
+    covers: HashMap<String, Option<String>>,
 }
 
 /// Tauri managed state: `Arc<DiscordRpc>`.
@@ -173,6 +179,28 @@ impl DiscordRpc {
                     s.seq = seq;
                     s.urgent = true;
                 }
+            }
+        });
+    }
+
+    /// Whether a public cover still has to be looked up for this title (marks it as started).
+    fn needs_cover(&self, title: &str) -> bool {
+        self.with(|s| {
+            if s.covers.contains_key(title) {
+                return false;
+            }
+            s.covers.insert(title.to_string(), None);
+            true
+        })
+    }
+
+    /// A looked-up cover arrived: show it if that manga is still on screen.
+    fn set_cover(&self, title: &str, url: Option<String>) {
+        self.with(|s| {
+            let shown = url.is_some() && s.windows.values().any(|w| w.payload.manga_title == title);
+            s.covers.insert(title.to_string(), url);
+            if shown {
+                s.urgent = true;
             }
         });
     }
@@ -320,9 +348,11 @@ fn buttons() -> Value {
     json!([{ "label": BUTTON_LABEL, "url": GITHUB_URL }])
 }
 
-fn reading_activity(p: &DiscordPresencePayload, started: u64) -> Value {
+fn reading_activity(p: &DiscordPresencePayload, started: u64, found: Option<&str>) -> Value {
     let title = fit(&p.manga_title);
-    let large = public_image(p.cover_url.as_deref()).unwrap_or_else(|| LOGO_ASSET.to_string());
+    let large = public_image(p.cover_url.as_deref())
+        .or_else(|| found.map(str::to_string))
+        .unwrap_or_else(|| LOGO_ASSET.to_string());
     let mut activity = json!({
         "type": ACTIVITY_WATCHING,
         "details": title,
@@ -371,7 +401,10 @@ fn desired(s: &Shared) -> Option<Value> {
         .filter(|w| w.payload.is_reading && !w.payload.manga_title.trim().is_empty())
         .max_by_key(|w| w.seq);
     match reading {
-        Some(w) => Some(reading_activity(&w.payload, w.started)),
+        Some(w) => {
+            let found = s.covers.get(&w.payload.manga_title).and_then(|c| c.as_deref());
+            Some(reading_activity(&w.payload, w.started, found))
+        }
         None if s.show_idle => Some(idle_activity(s.idle_since)),
         None => None,
     }
@@ -644,17 +677,144 @@ pub fn update_discord_presence(
     rpc: tauri::State<'_, Arc<DiscordRpc>>,
     payload: DiscordPresencePayload,
 ) {
-    if payload.is_reading {
-        rpc.update(window.label(), payload);
-    } else {
+    if !payload.is_reading {
         rpc.clear(window.label());
+        return;
     }
+    // Suwayomi only serves covers from the local server, which Discord can't load: find the
+    // manga's public cover once in the background (the logo shows meanwhile).
+    let title = payload.manga_title.trim().to_string();
+    if public_image(payload.cover_url.as_deref()).is_none() && !title.is_empty() && rpc.needs_cover(&title) {
+        let app = window.app_handle().clone();
+        let rpc = rpc.inner().clone();
+        let manga_id = payload.manga_id;
+        tauri::async_runtime::spawn(async move {
+            let Some(state) = app.try_state::<crate::AppState>() else { return };
+            let url = cover::find(&state, manga_id, &title).await;
+            rpc.set_cover(&title, url);
+        });
+    }
+    rpc.update(window.label(), payload);
 }
 
 /// The calling window left the reader.
 #[tauri::command]
 pub fn clear_discord_presence(window: tauri::Window, rpc: tauri::State<'_, Arc<DiscordRpc>>) {
     rpc.clear(window.label());
+}
+
+/// Finds a public https cover for a manga: its AniList / MyAnimeList tracker link first (exact),
+/// then a title search on AniList, then MangaDex. Only runs while Rich Presence is on; any
+/// failure just leaves the logo.
+mod cover {
+    use super::public_image;
+    use crate::AppState;
+    use serde_json::{json, Value};
+    use std::time::Duration;
+
+    const TIMEOUT: Duration = Duration::from_secs(8);
+    const ANILIST: &str = "https://graphql.anilist.co";
+    const ANILIST_QUERY: &str = "query($id:Int,$mal:Int,$s:String){Media(id:$id,idMal:$mal,search:$s,type:MANGA){\
+        title{romaji english native} synonyms coverImage{extraLarge large}}}";
+
+    pub async fn find(state: &AppState, manga_id: Option<i64>, title: &str) -> Option<String> {
+        if let Some(id) = manga_id {
+            for (anilist, mal) in tracker_ids(state, id).await {
+                if let Some((url, _)) = anilist_media(state, json!({ "id": anilist, "mal": mal })).await {
+                    return Some(url);
+                }
+            }
+        }
+        if let Some((url, names)) = anilist_media(state, json!({ "s": title })).await {
+            if names.iter().any(|n| same_title(n, title)) {
+                return Some(url);
+            }
+        }
+        mangadex(state, title).await
+    }
+
+    /// (AniList id, MAL id) from this manga's tracker links in Suwayomi.
+    async fn tracker_ids(state: &AppState, manga_id: i64) -> Vec<(Option<i64>, Option<i64>)> {
+        let Ok(Some(sid)) = crate::commands::tracking::suwayomi_id_of(state, manga_id) else { return Vec::new() };
+        let bridge = state.sources.suwayomi_bridge();
+        let Ok(Ok(records)) = tokio::time::timeout(TIMEOUT, bridge.track_records(sid)).await else { return Vec::new() };
+        records
+            .iter()
+            .filter_map(|r| {
+                let url = r.remote_url.to_lowercase();
+                let id_after = |key: &str| -> Option<i64> {
+                    let rest = &url[url.find(key)? + key.len()..];
+                    rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+                };
+                if let Some(id) = id_after("anilist.co/manga/") {
+                    Some((Some(id), None))
+                } else {
+                    id_after("myanimelist.net/manga/").map(|id| (None, Some(id)))
+                }
+            })
+            .collect()
+    }
+
+    async fn get_json(req: reqwest::RequestBuilder) -> Option<Value> {
+        let res = req.timeout(TIMEOUT).send().await.ok()?.error_for_status().ok()?;
+        res.json().await.ok()
+    }
+
+    /// AniList's cover and every name of the matched entry.
+    async fn anilist_media(state: &AppState, variables: Value) -> Option<(String, Vec<String>)> {
+        let body = json!({ "query": ANILIST_QUERY, "variables": variables });
+        let v = get_json(state.http.post(ANILIST).json(&body)).await?;
+        let m = &v["data"]["Media"];
+        let url = m["coverImage"]["extraLarge"].as_str().or_else(|| m["coverImage"]["large"].as_str())?;
+        let mut names: Vec<String> = ["romaji", "english", "native"]
+            .iter()
+            .filter_map(|k| m["title"][k].as_str().map(str::to_string))
+            .collect();
+        if let Some(syn) = m["synonyms"].as_array() {
+            names.extend(syn.iter().filter_map(|x| x.as_str().map(str::to_string)));
+        }
+        Some((public_image(Some(url))?, names))
+    }
+
+    async fn mangadex(state: &AppState, title: &str) -> Option<String> {
+        let req = state.http.get("https://api.mangadex.org/manga").query(&[
+            ("title", title),
+            ("limit", "5"),
+            ("includes[]", "cover_art"),
+            ("order[relevance]", "desc"),
+        ]);
+        let v = get_json(req).await?;
+        v["data"].as_array()?.iter().find_map(|m| {
+            let a = &m["attributes"];
+            let mut names: Vec<&str> = a["title"].as_object()?.values().filter_map(Value::as_str).collect();
+            if let Some(alts) = a["altTitles"].as_array() {
+                names.extend(alts.iter().filter_map(|o| o.as_object()).flat_map(|o| o.values().filter_map(Value::as_str)));
+            }
+            if !names.iter().any(|n| same_title(n, title)) {
+                return None;
+            }
+            let id = m["id"].as_str()?;
+            let file = m["relationships"]
+                .as_array()?
+                .iter()
+                .find(|r| r["type"] == "cover_art")?["attributes"]["fileName"]
+                .as_str()?;
+            public_image(Some(&format!("https://uploads.mangadex.org/covers/{id}/{file}.512.jpg")))
+        })
+    }
+
+    fn norm(s: &str) -> String {
+        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    }
+
+    /// Loose match, so a search hit for a different series never shows its cover.
+    pub fn same_title(a: &str, b: &str) -> bool {
+        let (a, b) = (norm(a), norm(b));
+        if a.is_empty() || b.is_empty() {
+            return false;
+        }
+        a == b || (a.chars().count().min(b.chars().count()) >= 6 && (a.contains(&b) || b.contains(&a)))
+    }
 }
 
 #[cfg(test)]
@@ -673,6 +833,14 @@ mod tests {
         assert_eq!(chapter_line(18.0, Some("Chapter 185")), "Ch. 18 — Chapter 185");
         assert_eq!(chapter_line(10.5, Some("Chapter 10.5")), "Chapter 10.5");
         assert_eq!(chapter_line(-1.0, Some("Oneshot")), "Oneshot");
+    }
+
+    #[test]
+    fn title_match() {
+        assert!(cover::same_title("The Beginning After the End", "the beginning after the end!"));
+        assert!(cover::same_title("Solo Leveling", "Solo Leveling (Webtoon)"));
+        assert!(!cover::same_title("Solo", "Solo Leveling"));
+        assert!(!cover::same_title("One Piece", "Two Piece"));
     }
 
     #[test]
@@ -721,6 +889,7 @@ mod tests {
                 chapter_number: 185.0,
                 chapter_title: Some("Chapter 185".into()),
                 cover_url: Some("http://127.0.0.1:4567/api/v1/manga/1/thumbnail".into()),
+                manga_id: None,
                 page: 3,
                 total_pages: 20,
                 is_reading: true,
@@ -735,6 +904,7 @@ mod tests {
         assert_eq!(a["state"], "Chapter 185");
         assert_eq!(a["type"], 3);
         assert_eq!(a["assets"]["large_image"], LOGO_ASSET);
+        assert_eq!(a["buttons"][0]["label"], BUTTON_LABEL);
         assert_eq!(a["buttons"][0]["url"], GITHUB_URL);
         assert_eq!(a["party"]["size"], json!([3, 20]));
         assert!(seen[1].get("activity").is_none(), "cleared on exit");
