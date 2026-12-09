@@ -139,13 +139,17 @@ impl SuwayomiProcessManager {
                 let t = l.trim();
                 !(t.starts_with("server.initialOpenInBrowserEnabled")
                     || t.starts_with("server.systemTrayEnabled")
-                    || t.starts_with("server.port"))
+                    || t.starts_with("server.port")
+                    || t.starts_with("server.ip"))
             })
             .map(String::from)
             .collect();
         lines.push("server.initialOpenInBrowserEnabled = false".into());
         lines.push("server.systemTrayEnabled = false".into());
         lines.push("server.port = 4567".into());
+        // Listen on this computer only. Suwayomi's default (0.0.0.0) would let anyone on the same
+        // network use the engine, which has no password, and install extensions through it.
+        lines.push("server.ip = \"127.0.0.1\"".into());
         fs::write(&conf_path, lines.join("\n") + "\n")
     }
 

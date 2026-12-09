@@ -1,10 +1,10 @@
 [package]
 name = "nihao"
-version = "1.1.1"
+version = "1.1.2"
 description = "Nihao: an unofficial Windows manga reader based on Mihon"
 authors = ["im1majid"]
 license = "Apache-2.0"
-repository = "https://github.com/im1majid/mihon-desktop"
+repository = "https://github.com/im1majid/Nihao-desktop"
 edition = "2021"
 
 [lib]

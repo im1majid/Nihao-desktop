@@ -267,6 +267,8 @@ pub fn run() {
             tracking::sync_tracking,
             tracking::refresh_tracking,
             system::open_url,
+            system::pick_save_file,
+            system::pick_open_file,
             system::write_text_file,
             system::read_text_file,
             system::set_secure_screen,

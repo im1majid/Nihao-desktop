@@ -8,8 +8,8 @@
 
 <sub>Formerly “Mihon Desktop”, renamed at the Mihon team's request.</sub>
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-F2546B?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/im1majid/mihon-desktop/releases/latest)
-[![Latest release](https://img.shields.io/github/v/release/im1majid/mihon-desktop?style=for-the-badge&color=F2546B)](https://github.com/im1majid/mihon-desktop/releases/latest)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-F2546B?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/im1majid/Nihao-desktop/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/im1majid/Nihao-desktop?style=for-the-badge&color=F2546B)](https://github.com/im1majid/Nihao-desktop/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache%202.0-F2546B?style=for-the-badge)](LICENSE)
 
 </div>
@@ -29,7 +29,7 @@
 
 ## Download
 
-1. Go to the **[latest release](https://github.com/im1majid/mihon-desktop/releases/latest)**.
+1. Go to the **[latest release](https://github.com/im1majid/Nihao-desktop/releases/latest)**.
 2. Under **Assets**, download `Nihao_<version>_x64-setup.exe` (recommended) or the `.msi` installer.
 3. Run the installer. It's small (about 3 MB) and installs for your user only, so no admin rights are needed.
 4. Launch **Nihao**. On the **first launch only**, the app downloads its manga engine
@@ -76,8 +76,8 @@ Prerequisites: [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) (sta
 [Tauri prerequisites for Windows](https://tauri.app/start/prerequisites/) (Microsoft C++ Build Tools and WebView2).
 
 ```powershell
-git clone https://github.com/im1majid/mihon-desktop.git
-cd mihon-desktop
+git clone https://github.com/im1majid/Nihao-desktop.git
+cd Nihao-desktop
 npm install
 npm run tauri dev      # run in development
 npm run tauri build    # build the installers

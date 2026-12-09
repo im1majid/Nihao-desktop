@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import type {
   Category,
   Chapter,
@@ -47,14 +47,14 @@ export async function pickLocalFolder(): Promise<string | null> {
   return typeof r === "string" ? r : null;
 }
 
+/** The save dialog runs in the app's core, which lets `writeTextFile` write only the chosen file. */
 export async function pickSavePath(defaultPath: string, ext: string): Promise<string | null> {
-  const r = await save({ defaultPath, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
-  return typeof r === "string" ? r : null;
+  return (await call<string | null>("pick_save_file", { defaultName: defaultPath, ext })) ?? null;
 }
 
+/** The open dialog runs in the app's core, which lets `readTextFile` read only the chosen file. */
 export async function pickOpenFile(ext: string): Promise<string | null> {
-  const r = await open({ multiple: false, directory: false, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
-  return typeof r === "string" ? r : null;
+  return (await call<string | null>("pick_open_file", { ext })) ?? null;
 }
 
 export const api = {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Nihao",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "identifier": "app.nihao.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -33,7 +33,7 @@
     ],
     "publisher": "im1majid",
     "copyright": "Copyright © 2026 im1majid. Based on Mihon (Apache-2.0); Mihon © Mihon Open Source Project.",
-    "homepage": "https://github.com/im1majid/mihon-desktop",
+    "homepage": "https://github.com/im1majid/Nihao-desktop",
     "license": "Apache-2.0",
     "category": "Entertainment",
     "shortDescription": "Unofficial Windows manga reader based on Mihon",
@@ -67,7 +67,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkyNjlFNDVBNDZFNDZEQzAKUldUQWJlUkdXdVJwa2lzQk9pN2xaaUVqRFBKNldzZFlpdS9SYlFGM3IvT2dHV0ZwZkFsWUVrMzkK",
       "endpoints": [
-        "https://github.com/im1majid/mihon-desktop/releases/latest/download/latest.json"
+        "https://github.com/im1majid/Nihao-desktop/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

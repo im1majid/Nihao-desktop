@@ -4,7 +4,7 @@ import { checkForUpdate, dismissUpdate, installUpdate, skipUpdate, useAppVersion
 import { useM, useT } from "../store/useAppStore";
 import { Dialog, FilledButton, TextButton } from "./ui";
 
-const RELEASES_URL = "https://github.com/im1majid/mihon-desktop/releases";
+const RELEASES_URL = "https://github.com/im1majid/Nihao-desktop/releases";
 
 /** Mihon's "New version available!" dialog, backed by the Tauri updater. Also runs the quiet
  *  update check shortly after startup. */
