@@ -6,6 +6,7 @@ import EngineSetupScreen from "./components/EngineSetupScreen";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ConfirmHost } from "./components/ui";
 import type { ReaderChanged, ReaderRequest } from "./lib/readerWindow";
+import { useDiscordPresence } from "./lib/discordPresence";
 import { isCloudflareError, localizeError, openCloudflareSettings } from "./lib/errors";
 import { api } from "./lib/tauri";
 import { applyTheme } from "./theme/applyTheme";
@@ -47,6 +48,9 @@ export default function App() {
     incognitoMode,
     libraryUpdateInterval,
   } = useAppStore();
+
+  // Settings → Advanced → Discord Rich Presence (main window's reader).
+  useDiscordPresence();
 
   // Keep <html dir/lang> in sync so Tailwind's logical/rtl: utilities follow the language.
   useEffect(() => {

@@ -197,6 +197,10 @@ export interface Prefs {
   allowedContentWarnings: ContentWarning[];
   autoClearChapterCache: boolean;
   secureScreen: SecureScreenMode;
+  /** Settings → Advanced → Discord Rich Presence (paused while Incognito is on). */
+  discordRpc: boolean;
+  /** Show "Browsing Library" on Discord when not reading (otherwise the presence is cleared). */
+  discordShowIdle: boolean;
   chapterDefaults: ChapterSettings;
   chapterSettings: Record<string, ChapterSettings>;
 }
@@ -261,6 +265,8 @@ export const DEFAULT_PREFS: Prefs = {
   allowedContentWarnings: ["safe", "mixed", "nsfw"],
   autoClearChapterCache: false,
   secureScreen: "incognito",
+  discordRpc: false,
+  discordShowIdle: false,
   chapterDefaults: DEFAULT_CHAPTER_SETTINGS,
   chapterSettings: {},
 };

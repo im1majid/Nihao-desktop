@@ -789,6 +789,22 @@ function AdvancedScreen() {
   const { store, set } = usePref();
   return (
     <>
+      <Group title="Discord">
+        <SwitchPref
+          title={t("discordRpc")}
+          subtitle={store.incognitoMode && store.discordRpc ? t("discordIncognitoPaused") : t("discordRpcSummary")}
+          checked={store.discordRpc}
+          onChange={(v) => set("discordRpc", v)}
+        />
+        {store.discordRpc && (
+          <SwitchPref
+            title={t("discordShowIdle")}
+            subtitle={t("discordShowIdleSummary")}
+            checked={store.discordShowIdle}
+            onChange={(v) => set("discordShowIdle", v)}
+          />
+        )}
+      </Group>
       <Group title={m("label_network")}>
         <CloudflarePref />
       </Group>
