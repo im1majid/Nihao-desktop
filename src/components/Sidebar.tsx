@@ -4,7 +4,7 @@ import type { TKey } from "../i18n";
 import { api } from "../lib/tauri";
 import { useAppStore, useT } from "../store/useAppStore";
 import type { EngineStatus, NavTab } from "../types/manga";
-import MihonLogo from "./MihonLogo";
+import NihaoLogo from "./NihaoLogo";
 
 const ITEMS: { tab: NavTab; key: TKey; Icon: ComponentType<{ className?: string }> }[] = [
   { tab: "library", key: "library", Icon: BookOpen },
@@ -74,8 +74,8 @@ export default function Sidebar() {
       <div className={`flex h-14 items-center px-3 ${sidebarCollapsed ? "justify-center" : "justify-between px-4"}`}>
         {!sidebarCollapsed && (
           <div className="flex items-center gap-2.5">
-            <MihonLogo className="size-6 text-m-primary" />
-            <span className="text-base font-semibold tracking-tight text-m-text">Mihon</span>
+            <NihaoLogo className="size-6 text-m-primary" />
+            <span className="text-base font-semibold tracking-tight text-m-text">Nihao</span>
           </div>
         )}
         <button

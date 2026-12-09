@@ -6,7 +6,7 @@
 //! It is fully optional and never in the way: nothing connects until the setting is on, all I/O
 //! happens on one background thread, every failure (Discord not installed, not running, closed
 //! mid-session) is silent, and a missing Discord is retried every few seconds so starting Discord
-//! after Mihon Desktop just works.
+//! after Nihao just works.
 //!
 //! Each app window (the main window and the pop-out reader) reports its own state; the most
 //! recent reader wins, and a window that closes takes its presence with it.
@@ -20,16 +20,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 // ============================================================================================
 //  PASTE YOUR DISCORD APPLICATION ID HERE
-//  (Discord Developer Portal -> your "Mihon Desktop" application -> General Information ->
+//  (Discord Developer Portal -> your "Nihao" application -> General Information ->
 //  Application ID). While it is empty, Rich Presence stays off and nothing ever connects.
 // ============================================================================================
 pub const DISCORD_CLIENT_ID: &str = "1580170408253071382";
 
 /// Art asset key uploaded under Rich Presence -> Art Assets in the Developer Portal.
-const LOGO_ASSET: &str = "mihon_logo";
-const APP_NAME: &str = "Mihon Desktop";
+const LOGO_ASSET: &str = "nihao_logo";
+const APP_NAME: &str = "Nihao";
 const GITHUB_URL: &str = "https://github.com/im1majid/mihon-desktop";
-const BUTTON_LABEL: &str = "Get Mihon Desktop";
+const BUTTON_LABEL: &str = "Get Nihao";
 
 /// Discord activity types: 0 Playing, 2 Listening, 3 Watching, 5 Competing ("Reading" doesn't exist).
 const ACTIVITY_WATCHING: u8 = 3;
@@ -340,7 +340,7 @@ fn reading_activity(p: &DiscordPresencePayload, started: u64) -> Value {
         "instance": false,
     });
     if p.total_pages > 0 && p.page > 0 {
-        activity["party"] = json!({ "id": "mihon-reader", "size": [p.page.min(p.total_pages), p.total_pages] });
+        activity["party"] = json!({ "id": "nihao-reader", "size": [p.page.min(p.total_pages), p.total_pages] });
     }
     activity
 }
@@ -491,7 +491,7 @@ impl Conn {
     /// Sends a command and waits for its answer. Err = the connection is gone.
     fn command(&mut self, args: Value) -> std::io::Result<Value> {
         self.nonce += 1;
-        let nonce = format!("mihon-{}", self.nonce);
+        let nonce = format!("nihao-{}", self.nonce);
         let body = json!({ "cmd": "SET_ACTIVITY", "args": args, "nonce": nonce });
         write_frame(self.pipe.as_mut(), OP_FRAME, &body)?;
         loop {
@@ -689,7 +689,7 @@ mod tests {
     #[test]
     fn ipc_round_trip() {
         use std::os::unix::net::UnixListener;
-        let dir = std::env::temp_dir().join(format!("mihon-rpc-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("nihao-rpc-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let sock = dir.join("discord-ipc-0");
         let _ = std::fs::remove_file(&sock);

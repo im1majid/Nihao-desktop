@@ -6,7 +6,7 @@ import { create } from "zustand";
 
 /** In-app updates from the latest published GitHub release (`latest.json`, see tauri.conf.json). */
 
-const SKIP_KEY = "mihon.updater.skippedVersion";
+const SKIP_KEY = "nihao.updater.skippedVersion";
 
 type Phase = "idle" | "checking" | "available" | "downloading" | "installing";
 

@@ -45,7 +45,7 @@ pub async fn open_reader_window(
         serde_json::to_string(&request).map_err(internal)?
     );
     WebviewWindowBuilder::new(&app, READER_LABEL, WebviewUrl::App("index.html".into()))
-        .title(title.unwrap_or_else(|| "Mihon Desktop".into()))
+        .title(title.unwrap_or_else(|| "Nihao".into()))
         .inner_size(640.0, 900.0)
         .min_inner_size(320.0, 360.0)
         .resizable(true)

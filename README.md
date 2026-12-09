@@ -1,22 +1,25 @@
 <div align="center">
 
-<img src="src-tauri/icons/128x128@2x.png" alt="Mihon Desktop" width="128" />
+<img src="src-tauri/icons/128x128@2x.png" alt="Nihao logo" width="128" />
 
-# Mihon Desktop
+# Nihao
 
-**A free, open-source manga reader for Windows, inspired by Mihon.**
+**A free, open-source manga reader for Windows, based on Mihon.**
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-1E6B65?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/im1majid/mihon-desktop/releases/latest)
-[![Latest release](https://img.shields.io/github/v/release/im1majid/mihon-desktop?style=for-the-badge&color=1E6B65)](https://github.com/im1majid/mihon-desktop/releases/latest)
-[![License](https://img.shields.io/badge/License-Apache%202.0-1E6B65?style=for-the-badge)](LICENSE)
+<sub>Formerly “Mihon Desktop”, renamed at the Mihon team's request.</sub>
+
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20x64-F2546B?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/im1majid/mihon-desktop/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/im1majid/mihon-desktop?style=for-the-badge&color=F2546B)](https://github.com/im1majid/mihon-desktop/releases/latest)
+[![License](https://img.shields.io/badge/License-Apache%202.0-F2546B?style=for-the-badge)](LICENSE)
 
 </div>
 
 > [!IMPORTANT]
-> **Mihon Desktop is an unofficial, community-made Windows port.** It is inspired by and based on the official
+> **Nihao is an unofficial, community-made Windows manga reader.** It is inspired by and based on the official
 > **[Mihon](https://github.com/mihonapp/mihon)** Android application. All credit for the original design, user
 > experience and project goes to the **Mihon team and its contributors**; all original rights, trademarks and
-> credits (including the Mihon name and logo) belong to them. This project is **not affiliated with, endorsed by,
+> credits (including the Mihon name and logo) belong to them. The Nihao name and logo are this project's own and
+> are not Mihon's. This project is **not affiliated with, endorsed by,
 > or supported by** the Mihon project. Please don't report issues with this app to the Mihon team.
 >
 > Extension support on desktop is powered by **[Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server)**.
@@ -27,9 +30,9 @@
 ## Download
 
 1. Go to the **[latest release](https://github.com/im1majid/mihon-desktop/releases/latest)**.
-2. Under **Assets**, download `Mihon.Desktop_1.0.0_x64-setup.exe` (recommended) or the `.msi` installer.
+2. Under **Assets**, download `Nihao_<version>_x64-setup.exe` (recommended) or the `.msi` installer.
 3. Run the installer. It's small (about 3 MB) and installs for your user only, so no admin rights are needed.
-4. Launch **Mihon Desktop**. On the **first launch only**, the app downloads its manga engine
+4. Launch **Nihao**. On the **first launch only**, the app downloads its manga engine
    (Suwayomi-Server and an Eclipse Temurin Java runtime, about 230 MB) from their official GitHub releases,
    checks them against pinned SHA-256 checksums, and starts automatically. After that, it starts straight away.
 
@@ -39,18 +42,22 @@ WebView2 is installed automatically if it's missing.
 > Windows SmartScreen may warn about an unrecognized app because the installer isn't code-signed.
 > Click **More info → Run anyway**. You can check the download against `Checksums.sha256` in the release.
 
-The engine lives in `%APPDATA%\app.mihon.desktop\engine\`. Your library, settings and extensions are kept in
-`%APPDATA%\app.mihon.desktop\`.
+The engine lives in `%APPDATA%\app.nihao.desktop\engine\`. Your library, settings and extensions are kept in
+`%APPDATA%\app.nihao.desktop\`.
+
+> **Coming from Mihon Desktop?** Install Nihao and open it once: your library, settings, extensions and engine are
+> moved over automatically from the old `app.mihon.desktop` folders. You can then uninstall **Mihon Desktop** from
+> Windows Settings → Apps.
 
 ## Features
 
-- **Mihon look and feel**: the Dark Teal Mihon UI, Mihon's color schemes, icons and strings, in English and Arabic (RTL).
+- **Familiar look and feel**: a Dark Teal UI modeled on Mihon, with Mihon's color schemes, icons and strings, in English and Arabic (RTL).
 - **Extensions**: Keiyoushi v1.6 extensions through Suwayomi-Server, with English and Arabic sources.
 - **Global Search**: searches all your sources at once and shows results as each source answers.
 - **Library**: categories, updates, history, downloads, local folders and backups.
 - **Manga details** laid out like Mihon, with chapter actions and notes.
 - **Trackers**: AniList, MyAnimeList and the other trackers Suwayomi supports, with two-way reading progress sync.
-- **Mihon Reader**: paged and webtoon modes, reader settings, double-click zoom, and a **pop-out reader window**.
+- **Reader**: paged and webtoon modes, reader settings, double-click zoom, and a **pop-out reader window**.
 - **Settings that stick**: every preference is saved and restored between launches.
 
 ## Tech stack
@@ -86,7 +93,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v
 
 ## License
 
-Mihon Desktop is licensed under the [Apache License 2.0](LICENSE), the same license as Mihon. See [NOTICE](NOTICE).
+Nihao is licensed under the [Apache License 2.0](LICENSE), the same license as Mihon. See [NOTICE](NOTICE).
 
 - Strings, color schemes, icons and UI design adapted from [Mihon](https://github.com/mihonapp/mihon)
   are Copyright © Mihon Open Source Project, under the Apache License 2.0.
@@ -94,4 +101,4 @@ Mihon Desktop is licensed under the [Apache License 2.0](LICENSE), the same lice
   It isn't bundled; the unmodified official release is downloaded on first run.
 - [Eclipse Temurin](https://adoptium.net) is licensed under GPLv2 with the Classpath Exception.
 
-Mihon Desktop doesn't host or distribute any manga. Content comes from third-party extensions that you choose to install.
+Nihao doesn't host or distribute any manga. Content comes from third-party extensions that you choose to install.

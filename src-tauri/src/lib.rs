@@ -6,6 +6,7 @@ mod engine_setup;
 mod error;
 mod extensions;
 mod flaresolverr;
+mod legacy_migration;
 mod models;
 mod sources;
 mod suwayomi_process;
@@ -150,6 +151,9 @@ fn respond(result: AppResult<Served>) -> http::Response<Vec<u8>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Before any window opens: carry over data saved under the app's old name.
+    legacy_migration::migrate(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -158,9 +162,9 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let http = reqwest::Client::builder()
-                .user_agent(concat!("MihonDesktop/", env!("CARGO_PKG_VERSION")))
+                .user_agent(concat!("Nihao/", env!("CARGO_PKG_VERSION")))
                 .build()?;
-            let db = Arc::new(Db::open(&dir.join("mihon.db"))?);
+            let db = Arc::new(Db::open(&dir.join(legacy_migration::DB_FILE))?);
             let sources = Arc::new(SourceRegistry::new(http.clone()));
             if let Ok(Some(saved_url)) = db.with(|c| queries::get_setting(c, "suwayomi_url")) {
                 let _ = sources.set_suwayomi_url(&saved_url);
@@ -288,8 +292,8 @@ pub fn run() {
             discord_rpc::update_discord_presence,
             discord_rpc::clear_discord_presence,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building Mihon Desktop")
+        .build(context)
+        .expect("error while building Nihao")
         .run(|app_handle, event| {
             // Stop java.exe however the app ends: last window closed (main or pop-out reader),
             // app.exit(), or the OS asking it to quit. ExitRequested comes first; Exit always.

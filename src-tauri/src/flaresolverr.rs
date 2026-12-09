@@ -3,7 +3,7 @@
 //! Suwayomi-Server only gets past Cloudflare challenges through FlareSolverr
 //! (https://github.com/FlareSolverr/FlareSolverr), a separate helper that drives a headless Chrome.
 //! It is large (~380 MB), so it is opt-in: turning on "Cloudflare bypass" in Settings downloads the
-//! pinned Windows build into `%APPDATA%\app.mihon.desktop\flaresolverr\`, runs it on
+//! pinned Windows build into `%APPDATA%\app.nihao.desktop\flaresolverr\`, runs it on
 //! 127.0.0.1:8191 alongside the engine (killed with the app through a job object) and switches
 //! Suwayomi's `flareSolverrEnabled` setting on.
 
@@ -133,7 +133,7 @@ impl FlareSolverrManager {
         let downloads = self.dir.join("downloads");
         fs::create_dir_all(&downloads).map_err(|e| format!("Couldn't create {}: {e}", downloads.display()))?;
         let client = reqwest::Client::builder()
-            .user_agent(concat!("MihonDesktop/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Nihao/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(30))
             .read_timeout(Duration::from_secs(60))
             .build()

@@ -485,6 +485,17 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/** localStorage key of the saved settings. */
+export const SETTINGS_KEY = "nihao-settings";
+/** Settings saved before the app was renamed to Nihao. */
+const LEGACY_SETTINGS_KEY = "mihon-desktop-settings";
+try {
+  const legacy = localStorage.getItem(LEGACY_SETTINGS_KEY);
+  if (legacy !== null && localStorage.getItem(SETTINGS_KEY) === null) localStorage.setItem(SETTINGS_KEY, legacy);
+} catch {
+  // Storage unavailable: start with defaults.
+}
+
 export const useAppStore = create<AppStore>()(
   persist(
     (set, get) => {
@@ -1047,7 +1058,7 @@ export const useAppStore = create<AppStore>()(
       };
     },
     {
-      name: "mihon-desktop-settings",
+      name: SETTINGS_KEY,
       partialize: (s) => ({
         ...Object.fromEntries(PREF_KEYS.map((k) => [k, s[k]])),
         language: s.language,

@@ -1,4 +1,4 @@
-Mihon Desktop
+Nihao (formerly Mihon Desktop)
 Copyright 2026 im1majid
 
 This product is an unofficial Windows desktop port inspired by and based on Mihon
@@ -6,6 +6,7 @@ This product is an unofficial Windows desktop port inspired by and based on Miho
 the Apache License, Version 2.0. Strings, color schemes, icons and UI design adapted from
 Mihon remain the work of the Mihon team and contributors. "Mihon" and its logo belong to
 the Mihon Open Source Project. This project is not affiliated with or endorsed by them.
+The Nihao name and logo are original to this project and are not part of Mihon.
 
 Extension execution is powered by Suwayomi-Server (https://github.com/Suwayomi/Suwayomi-Server),
 licensed under the Mozilla Public License 2.0. It is not included in the installer: the app

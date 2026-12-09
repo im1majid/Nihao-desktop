@@ -40,7 +40,7 @@ pub struct LaunchConfig {
     pub http: reqwest::Client,
     /// A complete bundled (or dev-tree) Suwayomi folder, if one exists.
     pub bundled_dir: Option<PathBuf>,
-    /// `%APPDATA%\app.mihon.desktop\engine`, where the first-run setup installs the engine.
+    /// `%APPDATA%\app.nihao.desktop\engine`, where the first-run setup installs the engine.
     pub engine_dir: PathBuf,
     pub data_dir: PathBuf,
     pub base_url: String,
