@@ -23,7 +23,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 //  (Discord Developer Portal -> your "Mihon Desktop" application -> General Information ->
 //  Application ID). While it is empty, Rich Presence stays off and nothing ever connects.
 // ============================================================================================
-pub const DISCORD_CLIENT_ID: &str = "";
+pub const DISCORD_CLIENT_ID: &str = "1580170408253071382";
 
 /// Art asset key uploaded under Rich Presence -> Art Assets in the Developer Portal.
 const LOGO_ASSET: &str = "mihon_logo";
