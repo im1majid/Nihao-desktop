@@ -489,7 +489,8 @@ impl SuwayomiBridge {
                 manga { id title author artist description genre status thumbnailUrl }
             }
         }";
-        let d = self.graphql(q, json!({ "id": id }), LONG).await?;
+        // Details and chapters come from the source independently: fetch both at once.
+        let (d, chapters) = tokio::try_join!(self.graphql(q, json!({ "id": id }), LONG), self.chapters(manga_id))?;
         let m = &d["fetchManga"]["manga"];
         let status = match m["status"].as_str() {
             Some("ONGOING") => 1,
@@ -511,7 +512,7 @@ impl SuwayomiBridge {
             genres: m["genre"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
             status,
             cover: thumb,
-            chapters: self.chapters(manga_id).await?,
+            chapters,
         })
     }
 

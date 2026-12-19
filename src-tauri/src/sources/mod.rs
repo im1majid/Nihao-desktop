@@ -167,7 +167,16 @@ pub fn sniff_mime(b: &[u8]) -> &'static str {
 
 /// Download an image over HTTP(S) and sniff its type.
 pub async fn fetch_image(http: &reqwest::Client, url: &str) -> AppResult<ImageData> {
-    let bytes = http.get(url).send().await?.error_for_status()?.bytes().await?.to_vec();
+    // A stuck download must not hold up the other covers and pages.
+    let bytes = http
+        .get(url)
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?
+        .to_vec();
     let mime = sniff_mime(&bytes);
     Ok(ImageData { bytes, mime })
 }

@@ -118,6 +118,11 @@ export default function App() {
           .setFocus()
           .catch(() => {});
       }),
+      // A manga opened from its saved copy was refreshed from the source in the background.
+      listen<number>("manga:refreshed", (e) => {
+        const st = useAppStore.getState();
+        if (st.detail?.manga.id === e.payload) void st.refreshDetail();
+      }),
     ];
     return () => {
       clearTimeout(timer);

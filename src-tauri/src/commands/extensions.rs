@@ -6,7 +6,7 @@ use crate::sources::suwayomi::{self, SuwayomiBridge};
 use crate::AppState;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 use tokio::task::JoinSet;
 
 /// Per-source search budget: slow or Cloudflare-blocked sources fail fast instead of hanging
@@ -383,10 +383,28 @@ pub async fn search_source(
 
 #[tauri::command]
 pub async fn open_remote_manga(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     source_id: String,
     manga_url: String,
 ) -> AppResult<MangaDetail> {
+    // Seen before: show the saved copy at once and refresh it from the source in the background.
+    if let Some(id) = state.db.with(|c| queries::find_manga_id(c, &source_id, &manga_url))? {
+        let detail = state.db.with(|c| queries::get_manga_detail(c, id))?;
+        if !detail.chapters.is_empty() {
+            let (sid, url) = (source_id.clone(), manga_url.clone());
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                let Ok(source) = state.sources.get(&sid) else { return };
+                if let Ok(info) = source.get_manga_info(&url).await {
+                    if let Ok(id) = state.db.with(|c| queries::upsert_manga(c, &sid, &info, false)) {
+                        let _ = app.emit("manga:refreshed", id);
+                    }
+                }
+            });
+            return Ok(detail);
+        }
+    }
     let source = state.sources.get(&source_id)?;
     let info = source.get_manga_info(&manga_url).await?;
     state.db.with(|c| {

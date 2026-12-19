@@ -7,6 +7,8 @@ function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: num
   const t = useT();
   const showUnreadBadge = useAppStore((s) => s.showUnreadBadge);
   const [failed, setFailed] = useState(!manga.cover);
+  // Right after launch the engine may not be up yet: retry a few times before showing the title.
+  const [attempt, setAttempt] = useState(0);
 
   return (
     <button
@@ -20,12 +22,14 @@ function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: num
           </div>
         ) : (
           <img
-            src={getCoverUrl(manga.id)}
+            src={attempt ? `${getCoverUrl(manga.id)}?r=${attempt}` : getCoverUrl(manga.id)}
             alt={manga.title}
             loading="lazy"
             decoding="async"
             draggable={false}
-            onError={() => setFailed(true)}
+            onError={() =>
+              attempt < 3 ? setTimeout(() => setAttempt((a) => a + 1), 3000 * (attempt + 1)) : setFailed(true)
+            }
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         )}

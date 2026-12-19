@@ -88,3 +88,59 @@ impl PageCache {
     }
 }
 
+
+/// Covers kept on disk so they show instantly on the next launch.
+#[derive(Clone)]
+pub struct CoverDisk {
+    dir: std::path::PathBuf,
+}
+
+impl CoverDisk {
+    pub fn new(dir: std::path::PathBuf) -> Self {
+        let _ = std::fs::create_dir_all(&dir);
+        Self { dir }
+    }
+
+    fn path(&self, key: &str) -> std::path::PathBuf {
+        // FNV-1a: file names stay stable across builds.
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in key.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.dir.join(format!("{h:016x}"))
+    }
+
+    pub async fn get(&self, key: &str) -> Option<ImageData> {
+        let bytes = tokio::fs::read(self.path(key)).await.ok().filter(|b| !b.is_empty())?;
+        let mime = crate::sources::sniff_mime(&bytes);
+        Some(ImageData { bytes, mime })
+    }
+
+    pub async fn put(&self, key: &str, bytes: &[u8]) {
+        let p = self.path(key);
+        let tmp = p.with_extension("tmp");
+        if tokio::fs::write(&tmp, bytes).await.is_ok() {
+            let _ = tokio::fs::rename(&tmp, &p).await;
+        }
+    }
+
+    /// Drops files older than `max_age` so the folder doesn't grow forever.
+    pub fn prune_older_than(&self, max_age: Duration) {
+        let dir = self.dir.clone();
+        std::thread::spawn(move || {
+            let Ok(entries) = std::fs::read_dir(&dir) else { return };
+            for e in entries.flatten() {
+                let old = e
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > max_age);
+                if old {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        });
+    }
+}

@@ -124,6 +124,13 @@ pub fn get_manga_by_id(conn: &Connection, id: i64) -> AppResult<Manga> {
         .ok_or_else(|| AppError::NotFound(format!("manga {id}")))
 }
 
+/// The local id of a source entry that was saved before (opened from Browse or in the library).
+pub fn find_manga_id(conn: &Connection, source_id: &str, url: &str) -> AppResult<Option<i64>> {
+    Ok(conn
+        .query_row("SELECT id FROM mangas WHERE source_id = ?1 AND url = ?2", params![source_id, url], |r| r.get(0))
+        .optional()?)
+}
+
 pub fn get_manga_detail(conn: &Connection, id: i64) -> AppResult<MangaDetail> {
     let manga = query_mangas(conn, &LibraryFilter { id: Some(id), ..Default::default() })?
         .into_iter()

@@ -11,7 +11,7 @@ mod models;
 mod sources;
 mod suwayomi_process;
 
-use cache::PageCache;
+use cache::{CoverDisk, PageCache};
 use commands::{extensions as ext_cmds, library, reader, system, tracking, window};
 use db::{queries, Db};
 use discord_rpc::DiscordRpc;
@@ -36,6 +36,8 @@ pub struct AppState {
     pub db: Arc<Db>,
     pub sources: Arc<SourceRegistry>,
     pub cache: PageCache,
+    /// Covers and Browse thumbnails on disk, so they show at once on the next launch.
+    pub covers: CoverDisk,
     pub http: reqwest::Client,
     /// Serializes Suwayomi extension install/uninstall/update and repo syncs, so the server never
     /// writes or deletes extension `.jar` files concurrently (Windows file-lock errors).
@@ -89,12 +91,17 @@ async fn serve(state: &AppState, path: &str, query: Option<&str>) -> AppResult<S
             }
             let key = format!("x:{url}");
             let http = state.http.clone();
+            let disk = state.covers.clone();
+            let disk_key = key.clone();
             let img = state
                 .cache
                 .get_or_try_load(key, async move {
-                    let bytes = http.get(&url).send().await?.error_for_status()?.bytes().await?.to_vec();
-                    let mime = sources::sniff_mime(&bytes);
-                    Ok(sources::ImageData { bytes, mime })
+                    if let Some(hit) = disk.get(&disk_key).await {
+                        return Ok(hit);
+                    }
+                    let fresh = sources::fetch_image(&http, &url).await?;
+                    disk.put(&disk_key, &fresh.bytes).await;
+                    Ok(fresh)
                 })
                 .await?;
             Ok(Served { bytes: img.bytes, mime: img.mime_type, cache_control: "public, max-age=86400" })
@@ -105,9 +112,18 @@ async fn serve(state: &AppState, path: &str, query: Option<&str>) -> AppResult<S
             let cover = manga.cover.ok_or_else(|| AppError::NotFound("cover".into()))?;
             let source = state.sources.get(&manga.source_id)?;
             let key = PageCache::cover_key(id, &cover);
+            let disk = state.covers.clone();
+            let disk_key = key.clone();
             let img = state
                 .cache
-                .get_or_try_load(key, async { source.get_cover_bytes(&cover).await })
+                .get_or_try_load(key, async move {
+                    if let Some(hit) = disk.get(&disk_key).await {
+                        return Ok(hit);
+                    }
+                    let fresh = source.get_cover_bytes(&cover).await?;
+                    disk.put(&disk_key, &fresh.bytes).await;
+                    Ok(fresh)
+                })
                 .await?;
             Ok(Served { bytes: img.bytes, mime: img.mime_type, cache_control: "public, max-age=86400" })
         }
@@ -185,6 +201,11 @@ pub fn run() {
                 db,
                 sources,
                 cache: PageCache::new(),
+                covers: {
+                    let covers = CoverDisk::new(dir.join("cover-cache"));
+                    covers.prune_older_than(std::time::Duration::from_secs(30 * 86_400));
+                    covers
+                },
                 http,
                 ext_lock: tokio::sync::Mutex::new(()),
             });
