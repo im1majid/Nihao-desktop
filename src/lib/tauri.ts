@@ -106,7 +106,10 @@ export const api = {
   // Windows
   openReaderWindow: (mangaId: number, chapterId: number, page: number, title?: string) =>
     call<void>("open_reader_window", { mangaId, chapterId, page, title }),
-  openWebviewWindow: (url: string, title?: string) => call<void>("open_webview_window", { url, title }),
+  /** Opens the site in the app; its cookies are shared with the extensions. */
+  openWebviewWindow: (url: string, title?: string) =>
+    call<void>("open_webview_window", { url, title, userAgent: navigator.userAgent }),
+  getSourceWebUrl: (sourceId: string) => call<string | null>("get_source_web_url", { sourceId }),
 
   // Tracking (Suwayomi trackers)
   getTrackers: () => call<Tracker[]>("get_trackers"),

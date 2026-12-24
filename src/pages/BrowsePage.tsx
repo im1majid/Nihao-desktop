@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { isCloudflareError, localizeError, openCloudflareSettings } from "../lib/errors";
 import {
   ArrowDown,
@@ -516,7 +517,8 @@ function SourceBrowseView({
   onBack: () => void;
 }) {
   const t = useT();
-  const { openRemoteManga, importFolder, hideInLibraryItems } = useAppStore();
+  const { m } = useM();
+  const { openRemoteManga, importFolder, hideInLibraryItems, language, showToast } = useAppStore();
   const [mode, setMode] = useState<"popular" | "latest" | "search">(initialMode);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<RemoteMangaItem[]>([]);
@@ -543,6 +545,26 @@ function SourceBrowseView({
     void load(mode, query, 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.id, mode]);
+
+  // The WebView shared new cookies with the engine: try again if the source had failed.
+  const retry = useRef<() => void>(() => {});
+  retry.current = () => {
+    if (err && !busy) void load(mode, query, page);
+  };
+  useEffect(() => {
+    const off = listen("webview:cookies", () => retry.current());
+    return () => void off.then((f) => f()).catch(() => {});
+  }, []);
+
+  const openWebView = async () => {
+    try {
+      const url = await api.getSourceWebUrl(source.id);
+      if (url) await api.openWebviewWindow(url, source.name);
+      else showToast(t("sourceNoWebUrl"));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   if (source.isLocal) {
     return (
@@ -595,6 +617,14 @@ function SourceBrowseView({
             className="w-44 bg-transparent text-sm text-m-text outline-none select-text placeholder:text-m-muted"
           />
         </div>
+        <button
+          onClick={() => void openWebView()}
+          title={m("action_open_in_web_view")}
+          aria-label={m("action_open_in_web_view")}
+          className="rounded-full p-2 text-m-text hover:bg-m-overlay/5"
+        >
+          <Globe className="size-5" />
+        </button>
       </header>
 
       <div className="flex items-center gap-2 border-b border-m-overlay/5 px-6 py-2.5">
@@ -607,13 +637,29 @@ function SourceBrowseView({
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
-        {err && <p className="mb-4 rounded-xl bg-m-error/10 p-3 text-sm text-m-error">{err}</p>}
+        {err && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-m-error/10 p-3 text-sm text-m-error">
+            <p className="min-w-0 flex-1 break-words">{localizeError(language, err)}</p>
+            {isCloudflareError(err) && (
+              <button onClick={openCloudflareSettings} className="font-medium text-m-primary hover:underline">
+                {t("openSettings")}
+              </button>
+            )}
+            <button
+              onClick={() => void openWebView()}
+              className="flex items-center gap-2 rounded-full bg-m-primary px-4 py-1.5 text-xs font-semibold text-m-on-primary hover:bg-m-primary-alt"
+            >
+              <Globe className="size-4" />
+              {m("action_open_in_web_view")}
+            </button>
+          </div>
+        )}
         {busy && items.length === 0 ? (
           <div className="flex h-48 items-center justify-center">
             <Loader2 className="size-6 animate-spin text-m-primary" />
           </div>
         ) : items.length === 0 ? (
-          <p className="pt-16 text-center text-sm text-m-muted">{t("noResults")}</p>
+          !err && <p className="pt-16 text-center text-sm text-m-muted">{t("noResults")}</p>
         ) : (
           <>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">

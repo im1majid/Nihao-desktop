@@ -2,6 +2,7 @@ mod cache;
 mod commands;
 mod db;
 mod discord_rpc;
+mod engine_cookies;
 mod engine_setup;
 mod error;
 mod extensions;
@@ -209,6 +210,7 @@ pub fn run() {
                 http,
                 ext_lock: tokio::sync::Mutex::new(()),
             });
+            app.manage(window::WebviewCookies::default());
             let cloudflare = Arc::new(flaresolverr::FlareSolverrManager::new(&dir));
             app.manage(cloudflare.clone());
             flaresolverr::resume_on_startup(&app.state::<AppState>(), &cloudflare);
@@ -275,6 +277,7 @@ pub fn run() {
             reader::get_chapter_web_url,
             window::open_reader_window,
             window::open_webview_window,
+            window::get_source_web_url,
             tracking::get_trackers,
             tracking::tracker_login_oauth,
             tracking::tracker_login_callback,

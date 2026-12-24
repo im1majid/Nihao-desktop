@@ -9,6 +9,7 @@ import type { ReaderChanged, ReaderRequest } from "./lib/readerWindow";
 import { useDiscordPresence } from "./lib/discordPresence";
 import { isCloudflareError, localizeError, openCloudflareSettings } from "./lib/errors";
 import { api } from "./lib/tauri";
+import { t as translate } from "./i18n";
 import { applyTheme } from "./theme/applyTheme";
 import Sidebar from "./components/Sidebar";
 import UpdateDialog from "./components/UpdateDialog";
@@ -122,6 +123,10 @@ export default function App() {
       listen<number>("manga:refreshed", (e) => {
         const st = useAppStore.getState();
         if (st.detail?.manga.id === e.payload) void st.refreshDetail();
+      }),
+      listen<string>("webview:cookies-failed", (e) => {
+        const st = useAppStore.getState();
+        st.showToast(`${translate(st.language, "webviewCookiesFailed")}: ${e.payload}`);
       }),
     ];
     return () => {

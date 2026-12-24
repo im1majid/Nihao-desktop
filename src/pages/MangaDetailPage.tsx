@@ -350,7 +350,7 @@ export default function MangaDetailPage() {
               title={m("action_web_view")}
               onClick={() =>
                 void webUrl().then((url) => {
-                  if (url) void api.openUrl(url);
+                  if (url) void api.openWebviewWindow(url, manga.title).catch((e) => showToast(e instanceof Error ? e.message : String(e)));
                 })
               }
             />
