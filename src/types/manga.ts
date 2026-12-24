@@ -27,6 +27,8 @@ export interface MangaWithCounts extends Manga {
   unreadCount: number;
   chapterCount: number;
   categoryIds: number[];
+  /** The newest chapter out so far has been read. */
+  caughtUp: boolean;
 }
 
 export interface Chapter {

@@ -22,15 +22,18 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import MigrateDialog from "../components/MigrateDialog";
 import Switch from "../components/Switch";
 import { api, getProxyUrl } from "../lib/tauri";
-import { useAppStore, useM, useT, type GlobalSearchRow } from "../store/useAppStore";
+import { useAppStore, useM, useT, type BrowseView, type GlobalSearchRow } from "../store/useAppStore";
 import type {
   BrowseTab,
   ExtensionItem,
   RemoteMangaItem,
   SourceInfo,
 } from "../types/manga";
+
+type MigrateSource = NonNullable<Extract<BrowseView, { kind: "globalSearch" }>["migrate"]>;
 
 const LANG_NAMES: Record<string, string> = {
   all: "Multi",
@@ -304,9 +307,11 @@ function SourcesFilterView({ onBack }: { onBack: () => void }) {
 // ============================================================================
 function GlobalSearchView({
   initialQuery = "",
+  migrate,
   onBack,
 }: {
   initialQuery?: string;
+  migrate?: MigrateSource;
   onBack: () => void;
 }) {
   const t = useT();
@@ -325,6 +330,7 @@ function GlobalSearchView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastScroll = useRef(scrollTop);
   const mountedRunId = useRef(runId);
+  const [target, setTarget] = useState<RemoteMangaItem | null>(null);
 
   // Migrate passes a title in: search it once. Coming Back from a manga keeps the same
   // initialQuery, which already matches submittedQuery, so nothing is re-fetched.
@@ -411,6 +417,13 @@ function GlobalSearchView({
         </button>
       </header>
 
+      {migrate && (
+        <p className="truncate border-b border-m-overlay/5 bg-m-pill/40 px-6 py-2 text-sm text-m-primary">
+          {t("migrateFrom")} <span className="font-semibold">{migrate.title}</span>
+        </p>
+      )}
+      {migrate && target && <MigrateDialog from={migrate} target={target} onClose={() => setTarget(null)} />}
+
       <div className="flex items-center gap-2 border-b border-m-overlay/5 px-6 py-2.5">
         <button onClick={() => setGlobalSearchChip("pinned")} className={chipBtn(chip === "pinned")}>
           {t("pinned")}
@@ -472,10 +485,14 @@ function GlobalSearchView({
                   <p className="text-xs text-m-muted">{t("noResults")}</p>
                 ) : (
                   <div className="flex gap-3 overflow-x-auto pb-2">
-                    {r.items.filter((item) => !hideInLibraryItems || !item.inLibrary).map((item) => (
+                    {r.items.filter((item) =>
+                      migrate
+                        ? item.sourceId !== migrate.sourceId || item.url !== migrate.url
+                        : !hideInLibraryItems || !item.inLibrary,
+                    ).map((item) => (
                       <button
                         key={item.url}
-                        onClick={() => void openRemoteManga(item.sourceId, item.url)}
+                        onClick={() => (migrate ? setTarget(item) : void openRemoteManga(item.sourceId, item.url))}
                         className="group relative w-32 shrink-0 overflow-hidden rounded-[12px] bg-m-surface text-start hover:ring-1 hover:ring-m-primary"
                       >
                         <div className="relative aspect-[2/3] w-full bg-m-high">
@@ -730,6 +747,7 @@ export default function BrowsePage() {
     return (
       <GlobalSearchView
         initialQuery={browseView.initialQuery}
+        migrate={browseView.migrate}
         onBack={() => {
           resetGlobalSearch();
           setBrowseView({ kind: "tabs" });
@@ -1252,7 +1270,7 @@ function BrowseTabsView() {
                             <div key={m.id} className="flex items-center justify-between py-2">
                               <span className="truncate text-sm text-m-text">{m.title}</span>
                               <button
-                                onClick={() => setBrowseView({ kind: "globalSearch", initialQuery: m.title })}
+                                onClick={() => setBrowseView({ kind: "globalSearch", initialQuery: m.title, migrate: m })}
                                 className="flex items-center gap-1.5 rounded-full bg-m-pill px-3 py-1 text-xs font-medium text-m-primary hover:bg-m-primary/20"
                               >
                                 <ArrowUpDown className="size-3.5" />

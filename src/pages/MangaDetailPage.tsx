@@ -262,16 +262,18 @@ export default function MangaDetailPage() {
                 {manga.favorite && (
                   <MenuItem onClick={() => (setMenu(null), setDialog("categories"))}>{m("action_edit_categories")}</MenuItem>
                 )}
-                <MenuItem
-                  onClick={() => {
-                    setMenu(null);
-                    setTab("browse");
-                    setBrowseTab("sources");
-                    setBrowseView({ kind: "globalSearch", initialQuery: manga.title });
-                  }}
-                >
-                  {m("action_migrate")}
-                </MenuItem>
+                {manga.favorite && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenu(null);
+                      setTab("browse");
+                      setBrowseTab("sources");
+                      setBrowseView({ kind: "globalSearch", initialQuery: manga.title, migrate: manga });
+                    }}
+                  >
+                    {m("action_migrate")}
+                  </MenuItem>
+                )}
                 <MenuItem
                   onClick={() => {
                     setMenu(null);
@@ -315,6 +317,12 @@ export default function MangaDetailPage() {
               <p className="text-sm text-m-muted">
                 {t(`status${manga.status}` as TKey)} • {sourceName}
               </p>
+              {manga.caughtUp && (
+                <p className="flex items-center gap-1.5 text-sm font-medium text-m-primary" title={t("caughtUpHint")}>
+                  <Check className="size-4" strokeWidth={3} />
+                  {t("caughtUp")}
+                </p>
+              )}
             </div>
           </div>
         </div>

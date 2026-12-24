@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { memo, useState } from "react";
 import { getCoverUrl } from "../lib/tauri";
 import { useAppStore, useT } from "../store/useAppStore";
@@ -39,6 +40,15 @@ function MangaCard({ manga, onOpen }: { manga: MangaWithCounts; onOpen: (id: num
             title={`${manga.unreadCount} ${t("unread")}`}
           >
             {manga.unreadCount}
+          </span>
+        )}
+        {manga.caughtUp && (
+          <span
+            className="absolute end-2 top-2 flex size-6 items-center justify-center rounded-full bg-m-primary text-m-on-primary shadow"
+            title={t("caughtUpHint")}
+            aria-label={t("caughtUpHint")}
+          >
+            <Check className="size-4" strokeWidth={3} />
           </span>
         )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-2.5 pt-10">

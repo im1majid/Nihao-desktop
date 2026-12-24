@@ -43,7 +43,12 @@ export type MoreSection =
 export type BrowseView =
   | { kind: "tabs" }
   | { kind: "stores" }
-  | { kind: "globalSearch"; initialQuery?: string }
+  | {
+      kind: "globalSearch";
+      initialQuery?: string;
+      /** Picking a result moves this library entry there instead of opening it. */
+      migrate?: { id: number; title: string; sourceId: string; url: string };
+    }
   | { kind: "sourcesFilter" }
   | { kind: "source"; source: SourceInfo; mode: "popular" | "latest" };
 
@@ -331,6 +336,7 @@ interface AppStore extends Prefs {
   librarySort: LibrarySort;
   librarySortAsc: boolean;
   libraryFilterUnread: boolean;
+  libraryFilterCaughtUp: boolean;
   suwayomiUrl: string;
   autoDownloadNewChapters: boolean;
   downloadAheadCount: number;
@@ -380,6 +386,7 @@ interface AppStore extends Prefs {
   setLibrarySort: (s: LibrarySort) => void;
   toggleLibrarySortDir: () => void;
   setLibraryFilterUnread: (v: boolean) => void;
+  setLibraryFilterCaughtUp: (v: boolean) => void;
   setAutoDownloadNewChapters: (v: boolean) => void;
   setDownloadAheadCount: (n: number) => void;
   setShowUnreadBadge: (v: boolean) => void;
@@ -440,6 +447,8 @@ interface AppStore extends Prefs {
   // manga & reader
   openManga: (id: number) => Promise<void>;
   openRemoteManga: (sourceId: string, mangaUrl: string) => Promise<void>;
+  /** Moves (or copies) a library entry to another source's entry, then opens that one. */
+  migrateManga: (fromId: number, toId: number, replace: boolean) => Promise<void>;
   closeManga: () => void;
   refreshDetail: () => Promise<void>;
   /** `startPage`: a page index to open at (-1 = the last page); by default it resumes. */
@@ -642,6 +651,7 @@ export const useAppStore = create<AppStore>()(
         librarySort: "title",
         librarySortAsc: true,
         libraryFilterUnread: false,
+        libraryFilterCaughtUp: false,
         suwayomiUrl: "http://127.0.0.1:4567",
         autoDownloadNewChapters: false,
         downloadAheadCount: 2,
@@ -687,6 +697,7 @@ export const useAppStore = create<AppStore>()(
         setLibrarySort: (librarySort) => set({ librarySort }),
         toggleLibrarySortDir: () => set((s) => ({ librarySortAsc: !s.librarySortAsc })),
         setLibraryFilterUnread: (libraryFilterUnread) => set({ libraryFilterUnread }),
+        setLibraryFilterCaughtUp: (libraryFilterCaughtUp) => set({ libraryFilterCaughtUp }),
         setAutoDownloadNewChapters: (autoDownloadNewChapters) => set({ autoDownloadNewChapters }),
         setDownloadAheadCount: (downloadAheadCount) => set({ downloadAheadCount }),
         setShowUnreadBadge: (showUnreadBadge) => set({ showUnreadBadge }),
@@ -970,6 +981,29 @@ export const useAppStore = create<AppStore>()(
               set({ loading: false });
             }
           }),
+        migrateManga: async (fromId, toId, replace) => {
+          const { failedTrackers } = await api.migrateManga(fromId, toId, replace);
+          set((s) => {
+            // Per-series reader and chapter list settings go with it.
+            const [from, to] = [String(fromId), String(toId)];
+            return {
+              browseView: { kind: "tabs" as const },
+              globalSearch: emptyGlobalSearch(),
+              readerSeries: s.readerSeries[from] ? { ...s.readerSeries, [to]: s.readerSeries[from] } : s.readerSeries,
+              chapterSettings: s.chapterSettings[from]
+                ? // Scanlators differ between sources, so that filter starts empty.
+                  { ...s.chapterSettings, [to]: { ...s.chapterSettings[from], excludedScanlators: [] } }
+                : s.chapterSettings,
+            };
+          });
+          await Promise.all([get().loadLibrary(), get().loadHistory(), get().loadUpdates(), get().openManga(toId)]);
+          const lang = get().language;
+          get().showToast(
+            failedTrackers.length > 0
+              ? `${t(lang, "migrateTrackersFailed")}: ${failedTrackers.join(", ")}`
+              : t(lang, "migrateDone"),
+          );
+        },
         closeManga: () => set({ selectedMangaId: null, detail: null }),
         refreshDetail: () =>
           guard(async () => {
@@ -1072,6 +1106,7 @@ export const useAppStore = create<AppStore>()(
         librarySort: s.librarySort,
         librarySortAsc: s.librarySortAsc,
         libraryFilterUnread: s.libraryFilterUnread,
+        libraryFilterCaughtUp: s.libraryFilterCaughtUp,
         suwayomiUrl: s.suwayomiUrl,
         autoDownloadNewChapters: s.autoDownloadNewChapters,
         downloadAheadCount: s.downloadAheadCount,

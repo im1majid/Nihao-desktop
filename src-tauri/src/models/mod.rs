@@ -30,6 +30,8 @@ pub struct MangaWithCounts {
     pub unread_count: i64,
     pub chapter_count: i64,
     pub category_ids: Vec<i64>,
+    /// The newest chapter out so far has been read.
+    pub caught_up: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -260,6 +262,15 @@ pub struct TrackRecord {
     pub start_date: i64,
     pub finish_date: i64,
     pub private: bool,
+}
+
+/// What moving an entry to another source did.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateResult {
+    pub manga_id: i64,
+    /// Trackers whose link couldn't be moved to the new entry.
+    pub failed_trackers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

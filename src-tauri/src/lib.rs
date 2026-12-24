@@ -259,6 +259,7 @@ pub fn run() {
             library::refresh_library,
             library::clear_image_cache,
             library::refresh_manga,
+            library::migrate_manga,
             library::get_manga_web_url,
             library::set_manga_notes,
             library::clear_database,

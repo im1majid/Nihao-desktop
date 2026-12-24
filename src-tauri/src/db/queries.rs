@@ -74,7 +74,9 @@ pub fn query_mangas(conn: &Connection, f: &LibraryFilter) -> AppResult<Vec<Manga
         "SELECT {MANGA_COLS},
             (SELECT COUNT(*) FROM chapters c WHERE c.manga_id = m.id),
             (SELECT COUNT(*) FROM chapters c WHERE c.manga_id = m.id AND c.read = 0),
-            (SELECT COALESCE(group_concat(mc.category_id), '') FROM manga_categories mc WHERE mc.manga_id = m.id)
+            (SELECT COALESCE(group_concat(mc.category_id), '') FROM manga_categories mc WHERE mc.manga_id = m.id),
+            EXISTS (SELECT 1 FROM chapters c WHERE c.manga_id = m.id AND c.read = 1 AND c.chapter_number > 0
+                AND c.chapter_number = (SELECT MAX(n.chapter_number) FROM chapters n WHERE n.manga_id = m.id))
          FROM mangas m WHERE 1 = 1"
     );
     let mut args: Vec<Box<dyn ToSql>> = Vec::new();
@@ -99,10 +101,14 @@ pub fn query_mangas(conn: &Connection, f: &LibraryFilter) -> AppResult<Vec<Manga
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(args.iter().map(|a| a.as_ref())), |r| {
         let cats: String = r.get(15)?;
+        let (chapter_count, unread_count): (i64, i64) = (r.get(13)?, r.get(14)?);
+        let newest_read: bool = r.get(16)?;
         Ok(MangaWithCounts {
             manga: map_manga(r)?,
-            chapter_count: r.get(13)?,
-            unread_count: r.get(14)?,
+            chapter_count,
+            unread_count,
+            // Reading the newest chapter is enough: other scanlators' copies may stay unread.
+            caught_up: newest_read || (chapter_count > 0 && unread_count == 0),
             category_ids: cats.split(',').filter_map(|c| c.parse().ok()).collect(),
         })
     })?;
@@ -196,6 +202,77 @@ pub fn toggle_favorite(conn: &Connection, id: i64) -> AppResult<bool> {
         return Err(AppError::NotFound(format!("manga {id}")));
     }
     Ok(conn.query_row("SELECT favorite_at IS NOT NULL FROM mangas WHERE id = ?", [id], |r| r.get(0))?)
+}
+
+/// Mihon's migration: gives the library entry `to` what the user had on `from` (read chapters,
+/// bookmarks, categories, notes). With `replace`, `to` also takes over its place in the library and
+/// its reading history, and `from` leaves the library. Returns the ids of chapters that became read.
+pub fn migrate_entry(conn: &mut Connection, from: i64, to: i64, replace: bool) -> AppResult<Vec<i64>> {
+    if from == to {
+        return Err(AppError::InvalidInput("this is the same entry".into()));
+    }
+    let old_manga = get_manga_by_id(conn, from)?;
+    let old = get_chapters_by_manga(conn, from)?;
+    let new = get_chapters_by_manga(conn, to)?;
+    if new.is_empty() && !old.is_empty() {
+        return Err(AppError::Source("this source has no chapters for it".into()));
+    }
+    let highest_read = old.iter().filter(|c| c.read).map(|c| c.chapter_number).fold(0.0, f64::max);
+    let same = |a: &Chapter, b: &Chapter| {
+        if a.chapter_number > 0.0 {
+            a.chapter_number == b.chapter_number
+        } else {
+            b.chapter_number <= 0.0 && a.name.trim().eq_ignore_ascii_case(b.name.trim())
+        }
+    };
+
+    let tx = conn.transaction()?;
+    let mut became_read = Vec::new();
+    for c in &new {
+        // Several scanlators may have the same chapter.
+        let matches: Vec<&Chapter> = old.iter().filter(|o| same(c, o)).collect();
+        let read = if matches.is_empty() {
+            c.chapter_number > 0.0 && c.chapter_number <= highest_read
+        } else {
+            matches.iter().any(|o| o.read)
+        };
+        let bookmark = matches.iter().any(|o| o.bookmark);
+        let page = if read || c.read { 0 } else { matches.iter().map(|o| o.last_page_read).max().unwrap_or(0) };
+        tx.execute(
+            "UPDATE chapters SET read = (read OR ?1), bookmark = (bookmark OR ?2), last_page_read = MAX(last_page_read, ?3)
+             WHERE id = ?4",
+            params![read, bookmark, page, c.id],
+        )?;
+        if read && !c.read {
+            became_read.push(c.id);
+        }
+        if replace {
+            for o in &matches {
+                tx.execute(
+                    "UPDATE OR IGNORE history SET manga_id = ?1, chapter_id = ?2 WHERE chapter_id = ?3",
+                    params![to, c.id, o.id],
+                )?;
+            }
+        }
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO manga_categories(manga_id, category_id)
+         SELECT ?1, category_id FROM manga_categories WHERE manga_id = ?2",
+        params![to, from],
+    )?;
+    tx.execute("UPDATE mangas SET notes = ?1 WHERE id = ?2 AND notes = ''", params![old_manga.notes, to])?;
+    if replace {
+        tx.execute(
+            "UPDATE mangas SET favorite_at = ?1, added_at = ?2 WHERE id = ?3",
+            params![old_manga.favorite_at.unwrap_or_else(now_secs), old_manga.added_at, to],
+        )?;
+        tx.execute("UPDATE mangas SET favorite_at = NULL WHERE id = ?", [from])?;
+        tx.execute("DELETE FROM manga_categories WHERE manga_id = ?", [from])?;
+    } else {
+        tx.execute("UPDATE mangas SET favorite_at = COALESCE(favorite_at, ?1) WHERE id = ?2", params![now_secs(), to])?;
+    }
+    tx.commit()?;
+    Ok(became_read)
 }
 
 // ---------- chapters ----------
@@ -565,4 +642,115 @@ pub fn chapter_ids_by_url(conn: &Connection, manga_id: i64) -> AppResult<std::co
 /// Deletes entries that aren't in the library, with their chapters and history.
 pub fn clear_non_library(conn: &Connection) -> AppResult<usize> {
     Ok(conn.execute("DELETE FROM mangas WHERE favorite_at IS NULL", [])?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources::ScannedChapter;
+
+    fn entry(url: &str, numbers: &[f64]) -> ScannedManga {
+        ScannedManga {
+            url: url.into(),
+            title: "Same title".into(),
+            author: None,
+            artist: None,
+            description: None,
+            genres: Vec::new(),
+            status: 1,
+            cover: None,
+            chapters: numbers
+                .iter()
+                .enumerate()
+                .map(|(i, n)| ScannedChapter {
+                    url: format!("{url}/{i}"),
+                    name: format!("Chapter {n}"),
+                    chapter_number: *n,
+                    date_upload: None,
+                    order: i as i64,
+                    scanlator: None,
+                    downloaded: false,
+                })
+                .collect(),
+        }
+    }
+
+    fn db() -> crate::db::Db {
+        crate::db::Db::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    fn read_numbers(c: &Connection, id: i64) -> Vec<f64> {
+        get_chapters_by_manga(c, id).unwrap().iter().filter(|c| c.read).map(|c| c.chapter_number).collect()
+    }
+
+    #[test]
+    fn migrating_replaces_the_library_entry() {
+        db().with(|c| {
+            let from = upsert_manga(c, "a", &entry("old", &[1.0, 2.0, 3.0, 4.0]), true)?;
+            c.execute("UPDATE mangas SET favorite_at = 11, added_at = 10, notes = 'n' WHERE id = ?", [from])?;
+            let cat = create_category(c, "Reading")?.id;
+            set_manga_categories(c, from, &[cat])?;
+            let old = get_chapters_by_manga(c, from)?;
+            // Chapter 2 was skipped, 4 is half read.
+            set_chapters_read(c, &[old[0].id, old[2].id], true)?;
+            set_chapters_bookmark(c, &[old[1].id], true)?;
+            c.execute("UPDATE chapters SET last_page_read = 5 WHERE id = ?", [old[3].id])?;
+
+            let to = upsert_manga(c, "b", &entry("new", &[1.0, 2.0, 2.5, 3.0, 4.0, 5.0]), false)?;
+            assert_eq!(migrate_entry(c, from, to, true)?.len(), 3);
+
+            let library = get_library(c, None, None, true)?;
+            assert_eq!(library.len(), 1);
+            assert_eq!((library[0].manga.id, library[0].manga.favorite_at, library[0].manga.added_at), (to, Some(11), 10));
+            assert_eq!(library[0].manga.notes, "n");
+            assert_eq!(library[0].category_ids, vec![cat]);
+            assert_eq!(read_numbers(c, to), vec![1.0, 2.5, 3.0]);
+            let new = get_chapters_by_manga(c, to)?;
+            assert!(new[1].bookmark);
+            assert_eq!(new[4].last_page_read, 5);
+            let history = get_history(c, 10)?;
+            assert!(history.len() == 2 && history.iter().all(|h| h.manga_id == to));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn copying_keeps_both_and_empty_targets_are_refused() {
+        db().with(|c| {
+            let from = upsert_manga(c, "a", &entry("old", &[1.0, 2.0]), true)?;
+            let ids: Vec<i64> = get_chapters_by_manga(c, from)?.iter().map(|c| c.id).collect();
+            set_chapters_read(c, &ids, true)?;
+            let empty = upsert_manga(c, "c", &entry("none", &[]), false)?;
+            assert!(migrate_entry(c, from, empty, true).is_err());
+            assert!(migrate_entry(c, from, from, true).is_err());
+            let to = upsert_manga(c, "b", &entry("new", &[1.0, 2.0]), false)?;
+            migrate_entry(c, from, to, false)?;
+            assert_eq!(get_library(c, None, None, true)?.len(), 2);
+            assert_eq!(read_numbers(c, to), vec![1.0, 2.0]);
+            assert!(get_history(c, 10)?.iter().all(|h| h.manga_id == from));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn caught_up_follows_the_newest_chapter() {
+        db().with(|c| {
+            let caught_up = |c: &Connection| get_library(c, None, None, true).unwrap()[0].caught_up;
+            // Chapter 2 from two scanlators.
+            let id = upsert_manga(c, "a", &entry("m", &[1.0, 2.0, 2.0]), true)?;
+            let chapters = get_chapters_by_manga(c, id)?;
+            assert!(!caught_up(c));
+            set_chapters_read(c, &[chapters[0].id], true)?;
+            assert!(!caught_up(c));
+            set_chapters_read(c, &[chapters[1].id], true)?;
+            assert!(caught_up(c));
+            // A new chapter comes out.
+            upsert_manga(c, "a", &entry("m", &[1.0, 2.0, 2.0, 3.0]), true)?;
+            assert!(!caught_up(c));
+            Ok(())
+        })
+        .unwrap();
+    }
 }

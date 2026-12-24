@@ -72,6 +72,9 @@ export const api = {
     call<void>("set_manga_categories", { mangaId, categoryIds }),
   refreshLibrary: (skip?: string[]) => call<LibraryUpdateResult>("refresh_library", { skip }),
   refreshManga: (mangaId: number) => call<MangaDetail>("refresh_manga", { mangaId }),
+  /** Moves (or, without `replace`, copies) a library entry to the same series on another source. */
+  migrateManga: (fromId: number, toId: number, replace: boolean) =>
+    call<{ mangaId: number; failedTrackers: string[] }>("migrate_manga", { fromId, toId, replace }),
   getMangaWebUrl: (mangaId: number) => call<string | null>("get_manga_web_url", { mangaId }),
   setMangaNotes: (mangaId: number, notes: string) => call<void>("set_manga_notes", { mangaId, notes }),
   clearDatabase: () => call<number>("clear_database"),

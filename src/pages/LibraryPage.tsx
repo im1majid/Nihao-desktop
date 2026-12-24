@@ -31,12 +31,14 @@ export default function LibraryPage() {
     librarySort,
     librarySortAsc,
     libraryFilterUnread,
+    libraryFilterCaughtUp,
     setCategory,
     setSearch,
     setDownloadedOnly,
     setLibrarySort,
     toggleLibrarySortDir,
     setLibraryFilterUnread,
+    setLibraryFilterCaughtUp,
     importFolder,
     refreshLibrary,
     openManga,
@@ -57,6 +59,7 @@ export default function LibraryPage() {
       if (selectedCategoryId !== null && !m.categoryIds.includes(selectedCategoryId)) return false;
       if (q && !m.title.toLowerCase().includes(q)) return false;
       if (libraryFilterUnread && m.unreadCount === 0) return false;
+      if (libraryFilterCaughtUp && !m.caughtUp) return false;
       if (downloadedOnly && m.sourceId !== "local") return false;
       return true;
     });
@@ -67,7 +70,7 @@ export default function LibraryPage() {
       else cmp = a.title.localeCompare(b.title);
       return librarySortAsc ? cmp : -cmp;
     });
-  }, [library, selectedCategoryId, searchQuery, libraryFilterUnread, downloadedOnly, librarySort, librarySortAsc]);
+  }, [library, selectedCategoryId, searchQuery, libraryFilterUnread, libraryFilterCaughtUp, downloadedOnly, librarySort, librarySortAsc]);
 
   const sortOptions: { id: LibrarySort; label: string }[] = [
     { id: "title", label: t("sortAlpha") },
@@ -124,7 +127,7 @@ export default function LibraryPage() {
               <button
                 onClick={() => setFilterOpen(true)}
                 className={`rounded-full p-2 hover:bg-m-overlay/5 ${
-                  libraryFilterUnread || downloadedOnly ? "text-m-primary" : "text-m-text"
+                  libraryFilterUnread || libraryFilterCaughtUp || downloadedOnly ? "text-m-primary" : "text-m-text"
                 }`}
                 title={t("filter")}
               >
@@ -278,6 +281,15 @@ export default function LibraryPage() {
                 type="checkbox"
                 checked={libraryFilterUnread}
                 onChange={(e) => setLibraryFilterUnread(e.target.checked)}
+                className="size-4 accent-m-primary"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2.5 hover:bg-m-overlay/5">
+              <span className="text-sm text-m-text">{t("caughtUp")}</span>
+              <input
+                type="checkbox"
+                checked={libraryFilterCaughtUp}
+                onChange={(e) => setLibraryFilterCaughtUp(e.target.checked)}
                 className="size-4 accent-m-primary"
               />
             </label>

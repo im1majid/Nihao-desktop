@@ -1,3 +1,4 @@
+use crate::commands::tracking::{suwayomi_chapters, suwayomi_id_of};
 use crate::db::queries;
 use crate::error::{AppError, AppResult};
 use crate::models::*;
@@ -177,10 +178,68 @@ pub async fn refresh_manga(state: State<'_, AppState>, manga_id: i64) -> AppResu
     state.db.with(|c| queries::get_manga_detail(c, manga_id))
 }
 
+/// Moves a library entry to `to_id`, the same series on another source, with everything the user
+/// had on it. Without `replace`, both stay in the library.
+#[tauri::command]
+pub async fn migrate_manga(
+    state: State<'_, AppState>,
+    from_id: i64,
+    to_id: i64,
+    replace: bool,
+) -> AppResult<MigrateResult> {
+    let target = state.db.with(|c| queries::get_manga_by_id(c, to_id))?;
+    // The saved copy may be old; without the latest chapters some progress would be missed.
+    if let Err(e) = refresh_one(&state, &target).await {
+        eprintln!("[migrate] using the saved chapters: {e}");
+    }
+    let read = state.db.with(|c| queries::migrate_entry(c, from_id, to_id, replace))?;
+    let bridge = state.sources.suwayomi_bridge();
+    for (_, ids) in suwayomi_chapters(&state, &read)? {
+        // Suwayomi may be offline; the local state is what the app shows.
+        let _ = bridge.set_chapters_read(&ids, true).await;
+    }
+    let failed_trackers = move_trackers(&state, from_id, to_id, replace).await.unwrap_or_else(|e| {
+        eprintln!("[migrate] could not read the trackers: {e}");
+        Vec::new()
+    });
+    Ok(MigrateResult { manga_id: to_id, failed_trackers })
+}
+
+/// Links the trackers of `from` to `to`; with `unlink_old`, also drops the old links (never the
+/// entry on the tracker's site). Returns the names of trackers that failed.
+async fn move_trackers(state: &AppState, from: i64, to: i64, unlink_old: bool) -> AppResult<Vec<String>> {
+    let (Some(from), Some(to)) = (suwayomi_id_of(state, from)?, suwayomi_id_of(state, to)?) else {
+        return Ok(Vec::new());
+    };
+    let bridge = state.sources.suwayomi_bridge();
+    let records = bridge.track_records(from).await?;
+    if records.is_empty() {
+        return Ok(Vec::new());
+    }
+    let linked = bridge.track_records(to).await?;
+    let trackers = bridge.trackers().await?;
+    let mut failed = Vec::new();
+    for record in records {
+        if !linked.iter().any(|l| l.tracker_id == record.tracker_id) {
+            if let Err(e) = bridge.bind_track(to, record.tracker_id, &record.remote_id, record.private).await {
+                let name = trackers.iter().find(|t| t.id == record.tracker_id).map(|t| t.name.clone());
+                let name = name.unwrap_or_else(|| record.tracker_id.to_string());
+                eprintln!("[migrate] could not move {name}: {e}");
+                failed.push(name);
+                continue;
+            }
+        }
+        if unlink_old {
+            let _ = bridge.unbind_track(record.id, false).await;
+        }
+    }
+    Ok(failed)
+}
+
 /// The entry's page on its source website (Mihon's WebView / Share).
 #[tauri::command]
 pub async fn get_manga_web_url(state: State<'_, AppState>, manga_id: i64) -> AppResult<Option<String>> {
-    if let Some(sid) = crate::commands::tracking::suwayomi_id_of(&state, manga_id)? {
+    if let Some(sid) = suwayomi_id_of(&state, manga_id)? {
         return state.sources.suwayomi_bridge().manga_web_url(sid).await;
     }
     Ok(None)
