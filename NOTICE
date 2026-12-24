@@ -12,5 +12,11 @@ Extension execution is powered by Suwayomi-Server (https://github.com/Suwayomi/S
 licensed under the Mozilla Public License 2.0. It is not included in the installer: the app
 downloads the unmodified official release on first run.
 
+Novel sources are plugins from LNReader (https://github.com/lnreader/lnreader-plugins), licensed
+under the MIT License. They are not included in the installer: the app downloads the ones you
+install from LNReader's plugin list. This project is not affiliated with or endorsed by LNReader.
+The plugins run on QuickJS (https://github.com/quickjs-ng/quickjs), through rquickjs, both licensed
+under the MIT License, with the JavaScript libraries listed in src-tauri/plugin-host/LICENSES.txt.
+
 The Java runtime downloaded on first run is Eclipse Temurin (https://adoptium.net),
 licensed under GPLv2 with the Classpath Exception.

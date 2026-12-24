@@ -93,3 +93,43 @@ body {
   from { transform: translateY(40px); opacity: 0; }
 }
 .reader-sheet-in { animation: reader-sheet-in 180ms ease-out; }
+
+/* Novel reader: the chapter's own formatting, without the site's styles. */
+.novel-text p,
+.novel-text blockquote,
+.novel-text ul,
+.novel-text ol,
+.novel-text table {
+  margin: 0 0 1em;
+}
+.novel-text p,
+.novel-text li,
+.novel-text h1,
+.novel-text h2,
+.novel-text h3 {
+  unicode-bidi: plaintext;
+}
+.novel-text p:empty {
+  display: none;
+}
+.novel-text h1,
+.novel-text h2,
+.novel-text h3,
+.novel-text h4 {
+  font-size: 1.2em;
+  font-weight: 600;
+  margin: 1.4em 0 0.8em;
+}
+.novel-text blockquote {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 1em;
+  opacity: 0.85;
+}
+.novel-text ul { list-style: disc; padding-inline-start: 1.5em; }
+.novel-text ol { list-style: decimal; padding-inline-start: 1.5em; }
+.novel-text hr { border-color: currentColor; opacity: 0.25; margin: 2em 0; }
+.novel-text img { max-width: 100%; height: auto; margin: 1em auto; display: block; }
+.novel-text table { border-collapse: collapse; max-width: 100%; }
+.novel-text td,
+.novel-text th { border: 1px solid; border-color: color-mix(in srgb, currentColor 30%, transparent); padding: 0.3em 0.6em; }
+.novel-text pre { white-space: pre-wrap; }

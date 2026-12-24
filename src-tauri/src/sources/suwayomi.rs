@@ -394,6 +394,7 @@ impl SuwayomiBridge {
                             is_local: false,
                             icon_url: s["iconUrl"].as_str().map(|u| self.abs(u)),
                             is_suwayomi: true,
+                            is_novel: false,
                         })
                     })
                     .collect()

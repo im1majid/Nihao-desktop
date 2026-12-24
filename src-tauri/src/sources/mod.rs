@@ -1,4 +1,5 @@
 pub mod local;
+pub mod novel;
 pub mod suwayomi;
 pub mod suwayomi_track;
 
@@ -86,14 +87,16 @@ pub struct SourceRegistry {
     sources: HashMap<String, Arc<dyn MangaSource>>,
     http: reqwest::Client,
     suwayomi_url: RwLock<String>,
+    novels: Arc<novel::NovelPlugins>,
 }
 
 impl SourceRegistry {
-    pub fn new(http: reqwest::Client) -> Self {
+    pub fn new(http: reqwest::Client, novels: Arc<novel::NovelPlugins>) -> Self {
         let mut r = Self {
             sources: HashMap::new(),
             http: http.clone(),
             suwayomi_url: RwLock::new(DEFAULT_SUWAYOMI_URL.to_string()),
+            novels,
         };
         r.register(Arc::new(local::LocalSource));
         r
@@ -120,9 +123,21 @@ impl SourceRegistry {
         suwayomi::SuwayomiBridge::new(self.http.clone(), self.suwayomi_url())
     }
 
+    pub fn novels(&self) -> &Arc<novel::NovelPlugins> {
+        &self.novels
+    }
+
+    /// The source as a novel plugin; `None` for sources with pages.
+    pub fn novel(&self, id: &str) -> AppResult<Option<Arc<novel::NovelSource>>> {
+        id.strip_prefix(novel::NOVEL_PREFIX).map(|raw| self.novels.source(raw)).transpose()
+    }
+
     pub fn get(&self, id: &str) -> AppResult<Arc<dyn MangaSource>> {
         if let Some(raw) = id.strip_prefix(SUWAYOMI_PREFIX) {
             return Ok(Arc::new(suwayomi::SuwayomiSource::new(self.suwayomi_bridge(), raw.to_string())));
+        }
+        if let Some(source) = self.novel(id)? {
+            return Ok(source);
         }
         self.sources
             .get(id)
@@ -141,8 +156,10 @@ impl SourceRegistry {
                 is_local: s.is_local(),
                 icon_url: s.icon_url(),
                 is_suwayomi: s.is_suwayomi(),
+                is_novel: false,
             })
             .collect();
+        v.extend(self.novels.sources());
         v.sort_by(|a, b| a.id.cmp(&b.id));
         v
     }

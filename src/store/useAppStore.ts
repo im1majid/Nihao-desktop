@@ -6,6 +6,8 @@ import type { FlashColor, ReaderOrientation, SeriesReaderFlags, TappingInvertMod
 import { api, pickLocalFolder } from "../lib/tauri";
 import { notifyMain } from "../lib/readerWindow";
 import { readerChapters } from "../lib/chapters";
+import { isNovelSource, kindOf, novelPages, type ContentKind } from "../lib/novel";
+import { DEFAULT_NOVEL_PREFS, type NovelPrefs } from "../reader/novelSettings";
 import type {
   BrowseTab,
   Category,
@@ -124,7 +126,7 @@ export type ReaderBackground = "white" | "black" | "gray" | "automatic";
 export type ContentWarning = "safe" | "mixed" | "nsfw";
 
 /** Settings screen values (all persisted). Keys mirror Mihon's preferences. */
-export interface Prefs {
+export interface Prefs extends NovelPrefs {
   themeId: string;
   themeMode: ThemeMode;
   pureBlack: boolean;
@@ -211,6 +213,7 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
+  ...DEFAULT_NOVEL_PREFS,
   themeId: "DarkTeal",
   themeMode: "dark",
   pureBlack: false,
@@ -337,6 +340,10 @@ interface AppStore extends Prefs {
   librarySortAsc: boolean;
   libraryFilterUnread: boolean;
   libraryFilterCaughtUp: boolean;
+  /** The section of the library on screen. */
+  libraryKind: ContentKind;
+  /** The section of Browse on screen. */
+  browseKind: ContentKind;
   suwayomiUrl: string;
   autoDownloadNewChapters: boolean;
   downloadAheadCount: number;
@@ -387,6 +394,8 @@ interface AppStore extends Prefs {
   toggleLibrarySortDir: () => void;
   setLibraryFilterUnread: (v: boolean) => void;
   setLibraryFilterCaughtUp: (v: boolean) => void;
+  setLibraryKind: (k: ContentKind) => void;
+  setBrowseKind: (k: ContentKind) => void;
   setAutoDownloadNewChapters: (v: boolean) => void;
   setDownloadAheadCount: (n: number) => void;
   setShowUnreadBadge: (v: boolean) => void;
@@ -652,6 +661,8 @@ export const useAppStore = create<AppStore>()(
         librarySortAsc: true,
         libraryFilterUnread: false,
         libraryFilterCaughtUp: false,
+        libraryKind: "comics",
+        browseKind: "comics",
         suwayomiUrl: "http://127.0.0.1:4567",
         autoDownloadNewChapters: false,
         downloadAheadCount: 2,
@@ -698,6 +709,8 @@ export const useAppStore = create<AppStore>()(
         toggleLibrarySortDir: () => set((s) => ({ librarySortAsc: !s.librarySortAsc })),
         setLibraryFilterUnread: (libraryFilterUnread) => set({ libraryFilterUnread }),
         setLibraryFilterCaughtUp: (libraryFilterCaughtUp) => set({ libraryFilterCaughtUp }),
+        setLibraryKind: (libraryKind) => set({ libraryKind }),
+        setBrowseKind: (browseKind) => set({ browseKind }),
         setAutoDownloadNewChapters: (autoDownloadNewChapters) => set({ autoDownloadNewChapters }),
         setDownloadAheadCount: (downloadAheadCount) => set({ downloadAheadCount }),
         setShowUnreadBadge: (showUnreadBadge) => set({ showUnreadBadge }),
@@ -852,7 +865,7 @@ export const useAppStore = create<AppStore>()(
         checkExtensionUpdates: async () => {
           try {
             const payload = await api.fetchExtensions();
-            if (payload.suwayomiConnected) set({ extensionsPayload: payload });
+            if (payload.suwayomiConnected || payload.installed.length > 0) set({ extensionsPayload: payload });
           } catch {
             /* the Extensions screen shows errors when opened */
           }
@@ -909,9 +922,13 @@ export const useAppStore = create<AppStore>()(
         runGlobalSearch: async (qStr) => {
           const query = qStr.trim();
           if (!query) return;
-          const { sources, disabledLanguages, disabledSourceIds, pinnedSourceIds, globalSearch } = get();
+          const { sources, disabledLanguages, disabledSourceIds, pinnedSourceIds, globalSearch, browseKind, browseView } = get();
+          // An entry only moves to a source of its own kind.
+          const migrate = browseView.kind === "globalSearch" ? browseView.migrate : undefined;
+          const kind = migrate ? kindOf(migrate.sourceId) : browseKind;
           const targets = sources
             .filter((s) => !s.isLocal && !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id))
+            .filter((s) => kindOf(s.id) === kind)
             .filter((s) => (globalSearch.chip === "pinned" ? pinnedSourceIds.includes(s.id) : true));
           const runId = globalSearch.runId + 1;
           set({
@@ -1043,7 +1060,9 @@ export const useAppStore = create<AppStore>()(
 
         openChapter: (chapter, startPage) =>
           guard(async () => {
-            const pages = await get().loadChapterPages(chapter.id);
+            // The novel reader loads the text itself.
+            const novel = isNovelSource(get().detail?.manga.sourceId);
+            const pages = novel ? novelPages(chapter.id) : await get().loadChapterPages(chapter.id);
             if (pages.length === 0) throw new Error("This chapter has no readable pages");
             const resume =
               startPage === undefined
@@ -1107,6 +1126,8 @@ export const useAppStore = create<AppStore>()(
         librarySortAsc: s.librarySortAsc,
         libraryFilterUnread: s.libraryFilterUnread,
         libraryFilterCaughtUp: s.libraryFilterCaughtUp,
+        libraryKind: s.libraryKind,
+        browseKind: s.browseKind,
         suwayomiUrl: s.suwayomiUrl,
         autoDownloadNewChapters: s.autoDownloadNewChapters,
         downloadAheadCount: s.downloadAheadCount,

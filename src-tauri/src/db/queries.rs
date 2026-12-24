@@ -170,7 +170,8 @@ pub fn upsert_manga(conn: &mut Connection, source_id: &str, m: &ScannedManga, fa
              ON CONFLICT(manga_id, url) DO UPDATE SET
                 name = excluded.name, chapter_number = excluded.chapter_number,
                 date_upload = excluded.date_upload, sort_order = excluded.sort_order,
-                scanlator = excluded.scanlator, downloaded = excluded.downloaded",
+                scanlator = excluded.scanlator,
+                downloaded = excluded.downloaded OR EXISTS (SELECT 1 FROM chapter_texts t WHERE t.chapter_id = chapters.id)",
             params![id, c.url, c.name, c.chapter_number, c.date_upload, c.order, c.scanlator, c.downloaded],
         )?;
     }
@@ -297,6 +298,32 @@ pub fn get_chapter_context(conn: &Connection, id: i64) -> AppResult<(Chapter, St
     let source_id: String =
         conn.query_row("SELECT source_id FROM mangas WHERE id = ?", [chapter.manga_id], |r| r.get(0))?;
     Ok((chapter, source_id))
+}
+
+/// The text of a downloaded novel chapter.
+pub fn chapter_text(conn: &Connection, chapter_id: i64) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row("SELECT html FROM chapter_texts WHERE chapter_id = ?", [chapter_id], |r| r.get(0))
+        .optional()?)
+}
+
+pub fn save_chapter_text(conn: &mut Connection, chapter_id: i64, html: &str) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    tx.execute("INSERT OR REPLACE INTO chapter_texts(chapter_id, html) VALUES (?1, ?2)", params![chapter_id, html])?;
+    tx.execute("UPDATE chapters SET downloaded = 1 WHERE id = ?", [chapter_id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete_chapter_texts(conn: &mut Connection, chapter_ids: &[i64]) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    for id in chapter_ids {
+        if tx.execute("DELETE FROM chapter_texts WHERE chapter_id = ?", [id])? > 0 {
+            tx.execute("UPDATE chapters SET downloaded = 0 WHERE id = ?", [id])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn set_page_count(conn: &Connection, chapter_id: i64, count: i64) -> AppResult<()> {
@@ -749,6 +776,24 @@ mod tests {
             // A new chapter comes out.
             upsert_manga(c, "a", &entry("m", &[1.0, 2.0, 2.0, 3.0]), true)?;
             assert!(!caught_up(c));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn downloaded_novel_text_survives_a_refresh() {
+        db().with(|c| {
+            let novel = entry("n", &[1.0]);
+            let id = upsert_manga(c, "ln:demo", &novel, true)?;
+            let chapter = get_chapters_by_manga(c, id)?[0].id;
+            save_chapter_text(c, chapter, "<p>text</p>")?;
+            upsert_manga(c, "ln:demo", &novel, true)?;
+            assert!(get_chapter_by_id(c, chapter)?.downloaded);
+            assert_eq!(chapter_text(c, chapter)?.as_deref(), Some("<p>text</p>"));
+            delete_chapter_texts(c, &[chapter])?;
+            assert!(!get_chapter_by_id(c, chapter)?.downloaded);
+            assert_eq!(chapter_text(c, chapter)?, None);
             Ok(())
         })
         .unwrap();

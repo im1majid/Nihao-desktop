@@ -89,3 +89,9 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
+-- v5: text of downloaded novel chapters.
+CREATE TABLE IF NOT EXISTS chapter_texts (
+    chapter_id  INTEGER NOT NULL PRIMARY KEY,
+    html        TEXT    NOT NULL,
+    FOREIGN KEY(chapter_id) REFERENCES chapters(id) ON DELETE CASCADE
+);

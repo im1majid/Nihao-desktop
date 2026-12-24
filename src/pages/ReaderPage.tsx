@@ -13,6 +13,8 @@ import { COLOR_FILTER_MODES, READING_MODES, argb, isWebtoon, rotationOf, tapActi
 import { useAppStore, useM, useT } from "../store/useAppStore";
 import type { Chapter, Page, ReaderMode } from "../types/manga";
 import { chapterGap } from "../lib/chapters";
+import { isNovelSource } from "../lib/novel";
+import NovelReader from "./NovelReader";
 import { CheckCircle2, Info, TriangleAlert } from "lucide-react";
 
 const BACKGROUND: Record<string, string> = {
@@ -1249,6 +1251,8 @@ function Reader({ popout }: { popout: boolean }) {
 
 export default function ReaderPage({ popout = false }: { popout?: boolean }) {
   const reader = useAppStore((s) => s.reader);
+  const novel = useAppStore((s) => isNovelSource(s.detail?.manga.sourceId));
+  if (reader && novel) return <NovelReader key={reader.session} popout={popout} />;
   // Re-mount per opened chapter so scroll/zoom state resets cleanly; continuous reading moving
   // into a neighbouring chapter keeps the same reader.
   return reader ? <Reader key={reader.session} popout={popout} /> : null;

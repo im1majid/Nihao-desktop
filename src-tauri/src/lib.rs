@@ -17,7 +17,8 @@ use commands::{extensions as ext_cmds, library, reader, system, tracking, window
 use db::{queries, Db};
 use discord_rpc::DiscordRpc;
 use error::{AppError, AppResult};
-use sources::SourceRegistry;
+use sources::novel::{self, NovelPlugins};
+use sources::{MangaSource, SourceRegistry};
 use std::sync::Arc;
 use suwayomi_process::{EngineStatus, LaunchConfig, SuwayomiProcessManager};
 use tauri::{http, Manager};
@@ -94,13 +95,18 @@ async fn serve(state: &AppState, path: &str, query: Option<&str>) -> AppResult<S
             let http = state.http.clone();
             let disk = state.covers.clone();
             let disk_key = key.clone();
+            // Novel plugins say how their site wants image requests.
+            let novel = query_param(query, "source").and_then(|id| state.sources.novel(&id).ok().flatten());
             let img = state
                 .cache
                 .get_or_try_load(key, async move {
                     if let Some(hit) = disk.get(&disk_key).await {
                         return Ok(hit);
                     }
-                    let fresh = sources::fetch_image(&http, &url).await?;
+                    let fresh = match novel {
+                        Some(source) => source.get_cover_bytes(&url).await?,
+                        None => sources::fetch_image(&http, &url).await?,
+                    };
                     disk.put(&disk_key, &fresh.bytes).await;
                     Ok(fresh)
                 })
@@ -180,9 +186,15 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let http = reqwest::Client::builder()
                 .user_agent(concat!("Nihao/", env!("CARGO_PKG_VERSION")))
+                // Compression and HTTP/2 are for the novel plugins' own client.
+                .no_gzip()
+                .no_brotli()
+                .no_deflate()
+                .http1_only()
                 .build()?;
             let db = Arc::new(Db::open(&dir.join(legacy_migration::DB_FILE))?);
-            let sources = Arc::new(SourceRegistry::new(http.clone()));
+            let novels = Arc::new(NovelPlugins::new(novel::plugins_dir(&dir), http.clone())?);
+            let sources = Arc::new(SourceRegistry::new(http.clone(), novels));
             if let Ok(Some(saved_url)) = db.with(|c| queries::get_setting(c, "suwayomi_url")) {
                 let _ = sources.set_suwayomi_url(&saved_url);
             }
@@ -267,6 +279,7 @@ pub fn run() {
             library::import_backup,
             reader::get_chapters,
             reader::get_chapter_pages,
+            reader::get_chapter_text,
             reader::update_progress,
             reader::toggle_chapter_bookmark,
             reader::mark_chapter_read,

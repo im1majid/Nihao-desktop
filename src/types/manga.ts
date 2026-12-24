@@ -94,6 +94,8 @@ export interface SourceInfo {
   isLocal: boolean;
   iconUrl: string | null;
   isSuwayomi: boolean;
+  /** Its entries are novels: text chapters instead of pages. */
+  isNovel: boolean;
 }
 
 export interface ExtensionRepo {
@@ -129,6 +131,8 @@ export interface ExtensionItem {
   installed: boolean;
   hasUpdate: boolean;
   sources: ExtensionSourceEntry[];
+  /** An LNReader plugin rather than a Mihon extension. */
+  isNovel: boolean;
 }
 
 export interface ExtensionsPayload {

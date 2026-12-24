@@ -219,6 +219,7 @@ fn legacy_to_items(exts: Vec<LegacyExtension>, base: &str, label: &str) -> Vec<E
                 repo_name: label.to_string(),
                 installed: false,
                 has_update: false,
+                is_novel: false,
                 sources,
             }
         })
@@ -260,6 +261,7 @@ fn proto_list_to_items(exts: Vec<proto::ProtoExtension>, base: &str, label: &str
                 repo_name: label.to_string(),
                 installed: false,
                 has_update: false,
+                is_novel: false,
                 sources,
             }
         })
@@ -305,6 +307,7 @@ fn json_list_to_items(exts: Vec<JsonStoreExtension>, base: &str, label: &str) ->
                 repo_name: label.to_string(),
                 installed: false,
                 has_update: false,
+                is_novel: false,
                 sources,
             }
         })

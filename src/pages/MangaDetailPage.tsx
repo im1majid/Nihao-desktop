@@ -39,6 +39,7 @@ import {
   type ChapterSort,
 } from "../store/useAppStore";
 import type { Chapter } from "../types/manga";
+import { isNovelSource, kindOf } from "../lib/novel";
 import { isExcludedScanlator, nextUnread, scanlatorsOf, sortChapters, visibleChapters } from "../lib/chapters";
 
 type DownloadAction = 1 | 5 | 10 | 25 | "unread" | "bookmarked";
@@ -71,6 +72,7 @@ export default function MangaDetailPage() {
     showToast,
     setTab,
     setBrowseTab,
+    setBrowseKind,
     setBrowseView,
     setMoreSection,
   } = store;
@@ -84,6 +86,8 @@ export default function MangaDetailPage() {
 
   const mangaId = detail?.manga.id ?? -1;
   const isSuwayomi = !!detail?.manga.sourceId.startsWith("suwayomi:");
+  const isNovel = isNovelSource(detail?.manga.sourceId);
+  const canDownload = isSuwayomi || isNovel;
 
   const loadTrackCount = useCallback(() => {
     if (!isSuwayomi) return setTrackCount(0);
@@ -234,7 +238,7 @@ export default function MangaDetailPage() {
               <ArrowLeft className="size-5 rtl:rotate-180" />
             </IconBtn>
             <span className="min-w-0 flex-1 truncate px-2 text-lg text-m-text">{manga.title}</span>
-            {isSuwayomi && (
+            {canDownload && (
               <div className="relative">
                 <IconBtn label={m("manga_download")} onClick={() => setMenu(menu === "download" ? null : "download")}>
                   <Download className="size-5" />
@@ -346,12 +350,14 @@ export default function MangaDetailPage() {
             }
             onClick={() => setDialog("interval")}
           />
-          <ActionButton
-            active={trackCount > 0}
-            icon={trackCount > 0 ? <Check className="size-6" /> : <RefreshCw className="size-6" />}
-            title={trackCount > 0 ? mp("num_trackers", trackCount) : m("manga_tracking_tab")}
-            onClick={() => setDialog("tracking")}
-          />
+          {!isNovel && (
+            <ActionButton
+              active={trackCount > 0}
+              icon={trackCount > 0 ? <Check className="size-6" /> : <RefreshCw className="size-6" />}
+              title={trackCount > 0 ? mp("num_trackers", trackCount) : m("manga_tracking_tab")}
+              onClick={() => setDialog("tracking")}
+            />
+          )}
           {manga.sourceId !== "local" && (
             <ActionButton
               icon={<Globe className="size-6" />}
@@ -396,6 +402,7 @@ export default function MangaDetailPage() {
                   onClick={() => {
                     setTab("browse");
                     setBrowseTab("sources");
+                    setBrowseKind(kindOf(manga.sourceId));
                     setBrowseView({ kind: "globalSearch", initialQuery: g });
                   }}
                   title={m("action_search")}
@@ -423,7 +430,8 @@ export default function MangaDetailPage() {
           {visible.map((c) => {
             const isSel = selected.has(c.id);
             const title = settings.display === "number" ? m("display_mode_chapter", c.chapterNumber) : c.name;
-            const progress = !c.read && c.lastPageRead > 0 ? m("chapter_progress", c.lastPageRead + 1) : null;
+            const position = isNovel ? `${c.lastPageRead}%` : m("chapter_progress", c.lastPageRead + 1);
+            const progress = !c.read && c.lastPageRead > 0 ? position : null;
             return (
               <li
                 key={c.id}
@@ -458,7 +466,7 @@ export default function MangaDetailPage() {
                     {[fmt(c.dateUpload), progress, c.scanlator].filter(Boolean).join(" • ")}
                   </p>
                 </div>
-                {isSuwayomi && (
+                {canDownload && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -552,7 +560,7 @@ export default function MangaDetailPage() {
         <ChapterSettingsDialog
           mangaId={manga.id}
           scanlators={scanlators}
-          showDownloaded={isSuwayomi || manga.sourceId === "local"}
+          showDownloaded={canDownload || manga.sourceId === "local"}
           settings={settings}
           onChange={(patch) => setChapterSettings(manga.id, patch)}
           onClose={() => setDialog(null)}

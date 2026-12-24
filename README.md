@@ -53,6 +53,8 @@ The engine lives in `%APPDATA%\app.nihao.desktop\engine\`. Your library, setting
 
 - **Familiar look and feel**: a Dark Teal UI modeled on Mihon, with Mihon's color schemes, icons and strings, in English and Arabic (RTL).
 - **Extensions**: Keiyoushi v1.6 extensions through Suwayomi-Server, with English and Arabic sources.
+- **Novels**: [LNReader](https://github.com/lnreader/lnreader-plugins) plugins run inside the app, with a text reader
+  (font, size, spacing, width and background) and downloads. The library has separate Comics and Novels sections.
 - **Global Search**: searches all your sources at once and shows results as each source answers.
 - **Library**: categories, updates, history, downloads, local folders and backups.
 - **Manga details** laid out like Mihon, with chapter actions and notes.
@@ -68,6 +70,7 @@ The engine lives in `%APPDATA%\app.nihao.desktop\engine\`. Your library, setting
 | Frontend | React 19, TypeScript, Tailwind CSS 4, Zustand, Vite |
 | Storage | SQLite (rusqlite) |
 | Extensions engine | [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) v2.4.2373 on [Eclipse Temurin](https://adoptium.net) JRE 25 |
+| Novel plugins | [LNReader plugins](https://github.com/lnreader/lnreader-plugins) on [QuickJS](https://github.com/quickjs-ng/quickjs) |
 | Installer | NSIS (`.exe`) and WiX (`.msi`) |
 
 ## Building from source
@@ -99,6 +102,8 @@ Nihao is licensed under the [Apache License 2.0](LICENSE), the same license as M
   are Copyright © Mihon Open Source Project, under the Apache License 2.0.
 - [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) is licensed under the Mozilla Public License 2.0.
   It isn't bundled; the unmodified official release is downloaded on first run.
+- [LNReader plugins](https://github.com/lnreader/lnreader-plugins) are licensed under the MIT License. They aren't
+  bundled; the ones you install are downloaded from LNReader's plugin list.
 - [Eclipse Temurin](https://adoptium.net) is licensed under GPLv2 with the Classpath Exception.
 
-Nihao doesn't host or distribute any manga. Content comes from third-party extensions that you choose to install.
+Nihao doesn't host or distribute any manga or novels. Content comes from third-party extensions that you choose to install.

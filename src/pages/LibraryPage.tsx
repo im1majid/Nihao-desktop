@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  BookOpenText,
   CloudOff,
   EyeOff,
   FolderPlus,
@@ -13,7 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import KindTabs from "../components/KindTabs";
 import MangaCard from "../components/MangaCard";
+import { kindOf } from "../lib/novel";
 import { useAppStore, useT } from "../store/useAppStore";
 import type { LibrarySort } from "../types/manga";
 
@@ -32,6 +35,11 @@ export default function LibraryPage() {
     librarySortAsc,
     libraryFilterUnread,
     libraryFilterCaughtUp,
+    libraryKind,
+    setLibraryKind,
+    setTab,
+    setBrowseTab,
+    setBrowseKind,
     setCategory,
     setSearch,
     setDownloadedOnly,
@@ -53,9 +61,15 @@ export default function LibraryPage() {
 
   const userCategories = categories.filter((c) => c.id > 0);
 
+  const counts = useMemo(() => {
+    const novels = library.filter((m) => kindOf(m.sourceId) === "novels").length;
+    return { comics: library.length - novels, novels };
+  }, [library]);
+
   const visible = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = library.filter((m) => {
+      if (kindOf(m.sourceId) !== libraryKind) return false;
       if (selectedCategoryId !== null && !m.categoryIds.includes(selectedCategoryId)) return false;
       if (q && !m.title.toLowerCase().includes(q)) return false;
       if (libraryFilterUnread && m.unreadCount === 0) return false;
@@ -70,7 +84,7 @@ export default function LibraryPage() {
       else cmp = a.title.localeCompare(b.title);
       return librarySortAsc ? cmp : -cmp;
     });
-  }, [library, selectedCategoryId, searchQuery, libraryFilterUnread, libraryFilterCaughtUp, downloadedOnly, librarySort, librarySortAsc]);
+  }, [library, libraryKind, selectedCategoryId, searchQuery, libraryFilterUnread, libraryFilterCaughtUp, downloadedOnly, librarySort, librarySortAsc]);
 
   const sortOptions: { id: LibrarySort; label: string }[] = [
     { id: "title", label: t("sortAlpha") },
@@ -199,6 +213,9 @@ export default function LibraryPage() {
         </div>
       )}
 
+      {/* The library's two sections */}
+      <KindTabs value={libraryKind} onChange={setLibraryKind} counts={counts} />
+
       {/* Category Tabs (shown when user categories exist) */}
       {userCategories.length > 0 && (
         <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-m-overlay/5 bg-m-bg px-6">
@@ -233,7 +250,23 @@ export default function LibraryPage() {
 
       {/* Cover Grid */}
       <div className="flex-1 overflow-y-auto p-6">
-        {library.length === 0 ? (
+        {libraryKind === "novels" && counts.novels === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+            <BookOpenText className="size-12 text-m-muted" />
+            <p className="text-base font-medium text-m-text">{t("noNovels")}</p>
+            <p className="max-w-md text-sm text-m-muted">{t("noNovelsHint")}</p>
+            <button
+              onClick={() => {
+                setTab("browse");
+                setBrowseTab("extensions");
+                setBrowseKind("novels");
+              }}
+              className="mt-2 rounded-full bg-m-primary px-5 py-2.5 text-sm font-semibold text-m-on-primary transition hover:bg-m-primary-alt"
+            >
+              {t("browseNovelPlugins")}
+            </button>
+          </div>
+        ) : counts[libraryKind] === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <p className="text-4xl text-m-muted">(・_・;)</p>
             <p className="text-base font-medium text-m-text">{t("emptyLibrary")}</p>

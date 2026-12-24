@@ -2,6 +2,7 @@ use crate::db::queries;
 use crate::error::AppResult;
 use crate::extensions as ext_repo;
 use crate::models::*;
+use crate::sources::novel::NOVEL_PREFIX;
 use crate::sources::suwayomi::{self, SuwayomiBridge};
 use crate::AppState;
 use std::collections::{HashMap, HashSet};
@@ -88,6 +89,9 @@ fn mark_update_checked() {
 #[tauri::command]
 pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -> AppResult<ExtensionsPayload> {
     let repos = state.db.with(|c| queries::get_extension_repos(c))?;
+    let novels = state.sources.novels().clone();
+    let force = force.unwrap_or(false);
+    let novel_exts = tauri::async_runtime::spawn(async move { novels.extensions(force).await });
     let mut set = JoinSet::new();
     for repo in repos {
         let http = state.http.clone();
@@ -122,7 +126,7 @@ pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -
         let never_synced = !by_pkg.is_empty() && by_pkg.keys().all(|k| !known.contains(k.as_str()));
         // Suwayomi only recomputes `hasUpdate` when it re-fetches the stores, so do that now and
         // then (Mihon checks for extension updates the same way) or when asked to refresh.
-        if never_synced || update_check_due(force.unwrap_or(false)) {
+        if never_synced || update_check_due(force) {
             sync_repos(&state).await;
             mark_update_checked();
             suwayomi_exts = bridge.list_extensions().await;
@@ -162,6 +166,7 @@ pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -
                         installed: se.installed,
                         has_update: se.has_update,
                         sources: Vec::new(),
+                        is_novel: false,
                     },
                 );
             }
@@ -170,7 +175,17 @@ pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -
 
     let mut installed = Vec::new();
     let mut available = Vec::new();
-    for item in by_pkg.into_values() {
+    let novel_exts = match novel_exts.await {
+        Ok((items, error)) => {
+            errors.extend(error);
+            items
+        }
+        Err(e) => {
+            errors.push(e.to_string());
+            Vec::new()
+        }
+    };
+    for item in by_pkg.into_values().chain(novel_exts) {
         if item.installed {
             installed.push(item);
         } else {
@@ -194,6 +209,9 @@ pub async fn install_extension(
     pkg_name: String,
     apk_url: Option<String>,
 ) -> AppResult<()> {
+    if let Some(id) = pkg_name.strip_prefix(NOVEL_PREFIX) {
+        return state.sources.novels().install(id).await;
+    }
     // Serialize every extension file operation: Suwayomi writing two `.jar`s at once (or one
     // while another request deletes it) fails on Windows with a sharing violation.
     let _guard = state.ext_lock.lock().await;
@@ -208,12 +226,18 @@ pub async fn install_extension(
 
 #[tauri::command]
 pub async fn uninstall_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
+    if let Some(id) = pkg_name.strip_prefix(NOVEL_PREFIX) {
+        return state.sources.novels().uninstall(id).await;
+    }
     let _guard = state.ext_lock.lock().await;
     state.sources.suwayomi_bridge().uninstall_extension(&pkg_name).await
 }
 
 #[tauri::command]
 pub async fn update_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
+    if let Some(id) = pkg_name.strip_prefix(NOVEL_PREFIX) {
+        return state.sources.novels().install(id).await;
+    }
     let _guard = state.ext_lock.lock().await;
     state.sources.suwayomi_bridge().update_extension(&pkg_name).await
 }

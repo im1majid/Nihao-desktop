@@ -14,7 +14,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::sources::suwayomi::SuwayomiBridge;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,7 +32,7 @@ const SESSION_COOKIE_SECS: i64 = 30 * 86_400;
 const CLEARANCE: &str = "cf_clearance";
 
 /// One cookie, in the form FlareSolverr reports it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineCookie {
     pub name: String,

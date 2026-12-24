@@ -110,8 +110,21 @@ async fn share_cookies(window: &WebviewWindow) -> AppResult<()> {
     if cookies.is_empty() || *sent == cookies {
         return Ok(());
     }
-    let engine = app.state::<AppState>().sources.suwayomi_bridge();
-    engine_cookies::hand_over(&engine, &cookies, &user_agent).await?;
+    let state = app.state::<AppState>();
+    let novels = state.sources.novels();
+    let for_novels = novels.uses_site(&host);
+    if for_novels {
+        novels.net().share(&host, &user_agent, &cookies);
+        // The novel source can go on right away; the engine may take a while.
+        let _ = app.emit("webview:cookies", ());
+    }
+    let engine = state.sources.suwayomi_bridge();
+    match engine_cookies::hand_over(&engine, &cookies, &user_agent).await {
+        Err(e) if !for_novels => return Err(e),
+        // Only a novel plugin may be using this site, so the engine not taking them is no failure.
+        Err(e) => eprintln!("[webview] {e}"),
+        Ok(()) => {}
+    }
     *sent = cookies;
     let _ = app.emit("webview:cookies", ());
     Ok(())
@@ -135,7 +148,10 @@ async fn share_cookies_or_report(window: &WebviewWindow) {
 pub async fn get_source_web_url(state: State<'_, AppState>, source_id: String) -> AppResult<Option<String>> {
     match source_id.strip_prefix(crate::sources::SUWAYOMI_PREFIX) {
         Some(id) => state.sources.suwayomi_bridge().source_web_url(id).await,
-        None => Ok(None),
+        None => {
+            let novel = source_id.strip_prefix(crate::sources::novel::NOVEL_PREFIX);
+            Ok(novel.and_then(|id| state.sources.novels().site_of(id)))
+        }
     }
 }
 

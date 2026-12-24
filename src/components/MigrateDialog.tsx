@@ -86,7 +86,7 @@ export default function MigrateDialog({
     >
       <div className="flex items-center gap-3">
         {target.cover && (
-          <img src={getProxyUrl(target.cover)} alt="" className="aspect-[2/3] w-16 shrink-0 rounded-lg bg-m-surface object-cover" />
+          <img src={getProxyUrl(target.cover, target.sourceId)} alt="" className="aspect-[2/3] w-16 shrink-0 rounded-lg bg-m-surface object-cover" />
         )}
         {side(from.title, from.sourceId, old)}
         <ArrowRight className="size-5 shrink-0 text-m-primary rtl:rotate-180" />

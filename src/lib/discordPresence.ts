@@ -3,6 +3,7 @@
 // Everything here is best-effort: if Discord isn't there, calls succeed silently and nothing shows.
 import { useEffect } from "react";
 import { useAppStore } from "../store/useAppStore";
+import { isNovelSource } from "./novel";
 import { api } from "./tauri";
 
 const ignore = () => {};
@@ -20,8 +21,9 @@ export function useDiscordPresence() {
 
   // Reader state. `reader.chapter` follows continuous reading into the next chapter.
   const chapter = useAppStore((s) => s.reader?.chapter);
-  const page = useAppStore((s) => s.reader?.page ?? 0);
-  const total = useAppStore((s) => s.reader?.pages.length ?? 0);
+  const page = useAppStore((s) => (isNovelSource(s.detail?.manga.sourceId) ? 0 : (s.reader?.page ?? 0)));
+  // Novels have no pages to count.
+  const total = useAppStore((s) => (isNovelSource(s.detail?.manga.sourceId) ? 0 : (s.reader?.pages.length ?? 0)));
   const manga = useAppStore((s) => s.detail?.manga);
   const title = manga && chapter && manga.id === chapter.mangaId ? manga.title : "";
   const cover = manga?.cover ?? null;

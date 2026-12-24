@@ -126,6 +126,8 @@ pub struct SourceInfo {
     pub is_local: bool,
     pub icon_url: Option<String>,
     pub is_suwayomi: bool,
+    /// Its entries are novels: text chapters instead of pages.
+    pub is_novel: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -167,6 +169,8 @@ pub struct ExtensionItem {
     pub installed: bool,
     pub has_update: bool,
     pub sources: Vec<ExtensionSourceEntry>,
+    /// An LNReader plugin rather than a Mihon extension.
+    pub is_novel: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

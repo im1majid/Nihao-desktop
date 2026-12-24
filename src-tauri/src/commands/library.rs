@@ -242,6 +242,10 @@ pub async fn get_manga_web_url(state: State<'_, AppState>, manga_id: i64) -> App
     if let Some(sid) = suwayomi_id_of(&state, manga_id)? {
         return state.sources.suwayomi_bridge().manga_web_url(sid).await;
     }
+    let manga = state.db.with(|c| queries::get_manga_by_id(c, manga_id))?;
+    if let Some(source) = state.sources.novel(&manga.source_id)? {
+        return source.web_url(&manga.url, true).await.map(Some);
+    }
     Ok(None)
 }
 

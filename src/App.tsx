@@ -124,6 +124,10 @@ export default function App() {
         const st = useAppStore.getState();
         if (st.detail?.manga.id === e.payload) void st.refreshDetail();
       }),
+      listen<string>("novel:download-failed", (e) => {
+        const st = useAppStore.getState();
+        st.showToast(`${translate(st.language, "novelDownloadFailed")}: ${localizeError(st.language, e.payload)}`);
+      }),
       listen<string>("webview:cookies-failed", (e) => {
         const st = useAppStore.getState();
         st.showToast(`${translate(st.language, "webviewCookiesFailed")}: ${e.payload}`);

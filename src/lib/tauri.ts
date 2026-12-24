@@ -40,7 +40,11 @@ const BASE = navigator.userAgent.includes("Windows") ? "http://manga.localhost" 
 
 export const getCoverUrl = (mangaId: number) => `${BASE}/cover/${mangaId}`;
 export const getPageUrl = (chapterId: number, pageIndex: number) => `${BASE}/page/${chapterId}/${pageIndex}`;
-export const getProxyUrl = (url: string) => `${BASE}/proxy?url=${encodeURIComponent(url)}`;
+/** `sourceId`: novel plugins say how their site wants image requests. */
+export const getProxyUrl = (url: string, sourceId?: string) =>
+  url.startsWith("data:")
+    ? url
+    : `${BASE}/proxy?url=${encodeURIComponent(url)}${sourceId?.startsWith("ln:") ? `&source=${encodeURIComponent(sourceId)}` : ""}`;
 
 export async function pickLocalFolder(): Promise<string | null> {
   const r = await open({ directory: true, multiple: false });
@@ -93,6 +97,8 @@ export const api = {
   // Reader
   getChapters: (mangaId: number) => call<Chapter[]>("get_chapters", { mangaId }),
   getChapterPages: (chapterId: number) => call<Page[]>("get_chapter_pages", { chapterId }),
+  /** A novel chapter's text, as HTML from its source: clean it before showing it. */
+  getChapterText: (chapterId: number) => call<string>("get_chapter_text", { chapterId }),
   updateProgress: (chapterId: number, page: number, durationSecs?: number, incognito?: boolean) =>
     call<boolean>("update_progress", { chapterId, page, durationSecs, incognito }),
   toggleChapterBookmark: (chapterId: number) => call<boolean>("toggle_chapter_bookmark", { chapterId }),

@@ -17,5 +17,8 @@ export function openCloudflareSettings() {
 /** Shows known backend errors in the app language. */
 export function localizeError(lang: Language, msg: string): string {
   if (isCloudflareError(msg)) return t(lang, "cloudflareNeeded");
+  const site = msg.match(/(\S+) wants a site check/);
+  if (site) return t(lang, "novelSiteCheck").replace("{0}", site[1]);
+  if (msg.includes("this chapter is empty")) return t(lang, "novelEmptyChapter");
   return msg;
 }

@@ -22,8 +22,10 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import KindTabs from "../components/KindTabs";
 import MigrateDialog from "../components/MigrateDialog";
 import Switch from "../components/Switch";
+import { kindOf } from "../lib/novel";
 import { api, getProxyUrl } from "../lib/tauri";
 import { useAppStore, useM, useT, type BrowseView, type GlobalSearchRow } from "../store/useAppStore";
 import type {
@@ -51,6 +53,12 @@ const LANG_NAMES: Record<string, string> = {
   ru: "Русский",
   de: "Deutsch",
   it: "Italiano",
+  tr: "Türkçe",
+  vi: "Tiếng Việt",
+  th: "ไทย",
+  uk: "Українська",
+  bn: "বাংলা",
+  pl: "Polski",
   other: "Other",
 };
 
@@ -497,7 +505,7 @@ function GlobalSearchView({
                       >
                         <div className="relative aspect-[2/3] w-full bg-m-high">
                           {item.cover && (
-                            <img src={getProxyUrl(item.cover)} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
+                            <img src={getProxyUrl(item.cover, item.sourceId)} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
                           )}
                           {item.inLibrary && (
                             <span className="absolute start-1.5 top-1.5 rounded bg-m-primary px-1.5 py-0.5 text-[10px] font-bold text-m-on-primary">
@@ -689,7 +697,7 @@ function SourceBrowseView({
                   <div className="relative aspect-[2/3] w-full bg-m-high">
                     {item.cover && (
                       <img
-                        src={getProxyUrl(item.cover)}
+                        src={getProxyUrl(item.cover, item.sourceId)}
                         alt={item.title}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -775,6 +783,9 @@ function BrowseTabsView() {
     sources: rawSources,
     library: rawLibrary,
     browseTab,
+    browseKind,
+    setBrowseKind,
+    language,
     pinnedSourceIds: rawPinned,
     disabledSourceIds: rawDisabledSrc,
     disabledLanguages: rawDisabledLangs,
@@ -814,7 +825,7 @@ function BrowseTabsView() {
 
   // ---- Sources Tab Data ----
   const visibleSources = sources.filter(
-    (s) => !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id),
+    (s) => kindOf(s.id) === browseKind && !disabledLanguages.includes(s.lang) && !disabledSourceIds.includes(s.id),
   );
   const pinnedSources = visibleSources.filter((s) => pinnedSourceIds.includes(s.id));
   const groupedSources = useMemo(() => {
@@ -831,7 +842,9 @@ function BrowseTabsView() {
   // ---- Extensions Tab Data ----
   const extQ = extQuery.trim().toLowerCase();
   const allowedWarnings = useAppStore((s) => s.allowedContentWarnings);
+  const isNovels = browseKind === "novels";
   const filterExt = (e: ExtensionItem) =>
+    e.isNovel === isNovels &&
     !disabledLanguages.includes(e.lang) &&
     allowedWarnings.includes(e.nsfw ? "nsfw" : e.isMixed ? "mixed" : "safe") && (!extQ || e.name.toLowerCase().includes(extQ) || e.lang.includes(extQ));
   const installedExts = (extensionsPayload?.installed ?? []).filter(filterExt);
@@ -901,8 +914,11 @@ function BrowseTabsView() {
       if (list) list.push(e);
       else map.set(e.lang, [e]);
     }
-    return Array.from(map.entries());
-  }, [extensionsPayload, extQ, disabledLanguages, allowedWarnings]);
+    const groups = Array.from(map.entries());
+    // Novel plugins come in many languages: the app's own first, then English.
+    const rank = (lang: string) => (lang === language ? 0 : lang === "en" ? 1 : 2);
+    return isNovels ? groups.sort((a, b) => rank(a[0]) - rank(b[0])) : groups;
+  }, [extensionsPayload, extQ, disabledLanguages, allowedWarnings, browseKind, language]);
 
   const allExtLangs = useMemo(() => {
     const set = new Set<string>();
@@ -1071,10 +1087,23 @@ function BrowseTabsView() {
         })}
       </div>
 
+      {browseTab !== "migrate" && <KindTabs value={browseKind} onChange={setBrowseKind} />}
+
       {/* Tab Body */}
       <div className="flex-1 overflow-y-auto">
         {browseTab === "sources" && (
           <div className="pb-6">
+            {isNovels && visibleSources.length === 0 && (
+              <div className="flex h-64 flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="text-sm text-m-muted">{t("noNovelSources")}</p>
+                <button
+                  onClick={() => setBrowseTab("extensions")}
+                  className="rounded-full bg-m-primary px-5 py-2 text-sm font-semibold text-m-on-primary hover:bg-m-primary-alt"
+                >
+                  {t("browseNovelPlugins")}
+                </button>
+              </div>
+            )}
             {pinnedSources.length > 0 && (
               <section>
                 <h2 className="px-6 pb-1 pt-4 text-xs font-semibold text-m-muted">{t("pinned")}</h2>
@@ -1116,7 +1145,8 @@ function BrowseTabsView() {
               </div>
             )}
 
-            {!extensionsPayload?.suwayomiConnected && (
+            {isNovels && <p className="px-6 pt-3 text-xs text-m-muted">{t("pluginsFrom")}</p>}
+            {!isNovels && !extensionsPayload?.suwayomiConnected && (
               <div className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border border-m-primary/20 bg-m-surface px-4 py-3 text-xs text-m-muted">
                 <span>{t("suwayomiRequired")}</span>
                 <button
@@ -1135,12 +1165,12 @@ function BrowseTabsView() {
             ) : installedExts.length === 0 && availableExtsByLang.length === 0 ? (
               <div className="flex h-64 flex-col items-center justify-center gap-3 p-6 text-center">
                 <p className="text-3xl text-m-muted">(・_・;)</p>
-                <p className="text-sm text-m-muted">{t("noExtensionStores")}</p>
+                <p className="text-sm text-m-muted">{t(isNovels ? "noResults" : "noExtensionStores")}</p>
                 <button
-                  onClick={() => setBrowseView({ kind: "stores" })}
+                  onClick={() => (isNovels ? void loadExtensions(true) : setBrowseView({ kind: "stores" }))}
                   className="rounded-full bg-m-primary px-5 py-2 text-sm font-semibold text-m-on-primary hover:bg-m-primary-alt"
                 >
-                  {t("extensionStores")}
+                  {isNovels ? m("action_retry") : t("extensionStores")}
                 </button>
               </div>
             ) : (
@@ -1151,7 +1181,7 @@ function BrowseTabsView() {
                       <h2 className="flex-1 text-xs font-semibold text-m-muted">{m("ext_updates_pending")}</h2>
                       <button
                         onClick={() => void updateAllExtensions()}
-                        disabled={!extensionsPayload?.suwayomiConnected || updatableExts.every((e) => !!extensionOps[e.pkgName])}
+                        disabled={(!isNovels && !extensionsPayload?.suwayomiConnected) || updatableExts.every((e) => !!extensionOps[e.pkgName])}
                         className="rounded-full bg-m-primary px-4 py-1.5 text-xs font-semibold text-m-on-primary hover:bg-m-primary-alt disabled:opacity-40"
                       >
                         {m("ext_update_all")}
@@ -1196,7 +1226,7 @@ function BrowseTabsView() {
                         </div>
                         <button
                           onClick={() => {
-                            if (!extensionsPayload?.suwayomiConnected) {
+                            if (!ext.isNovel && !extensionsPayload?.suwayomiConnected) {
                               showToast(t("suwayomiRequired"));
                               return;
                             }
