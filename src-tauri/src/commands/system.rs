@@ -28,6 +28,21 @@ pub fn open_external(url: &str) -> AppResult<()> {
     result.map(|_| ()).map_err(AppError::from)
 }
 
+/// Shows a folder in the file manager.
+pub fn open_folder(dir: &std::path::Path) -> AppResult<()> {
+    #[cfg(target_os = "windows")]
+    let result = {
+        // Explorer doesn't take the `\\\\?\\` form that `canonicalize` returns.
+        let dir = dir.to_string_lossy();
+        Command::new("explorer").arg(dir.strip_prefix(r"\\?\").unwrap_or(&dir)).spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(dir).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(dir).spawn();
+    result.map(|_| ()).map_err(AppError::from)
+}
+
 #[tauri::command]
 pub async fn open_url(url: String) -> AppResult<()> {
     open_external(&url)

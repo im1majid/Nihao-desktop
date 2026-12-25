@@ -88,7 +88,22 @@ function SourceBadge({ src }: { src: SourceInfo }) {
 // ============================================================================
 function ExtensionStoresView({ onBack }: { onBack: () => void }) {
   const t = useT();
-  const { extensionRepos, loadExtensionRepos, addExtensionRepo, deleteExtensionRepo, showToast } = useAppStore();
+  const {
+    browseKind,
+    setBrowseKind,
+    extensionRepos,
+    loadExtensionRepos,
+    addExtensionRepo,
+    deleteExtensionRepo,
+    novelRepos,
+    loadNovelRepos,
+    addNovelRepo,
+    deleteNovelRepo,
+    showToast,
+  } = useAppStore();
+  const isNovels = browseKind === "novels";
+  const stores = isNovels ? (novelRepos ?? []).map((r) => ({ ...r, discord: null })) : extensionRepos;
+  const hint = t(isNovels ? "novelStoreHint" : "storeIndexHint");
   const [addOpen, setAddOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -96,7 +111,8 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     void loadExtensionRepos();
-  }, [loadExtensionRepos]);
+    void loadNovelRepos();
+  }, [loadExtensionRepos, loadNovelRepos]);
 
   const submit = async () => {
     const trimmed = url.trim();
@@ -104,7 +120,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
     setSubmitting(true);
     setErr(null);
     try {
-      await addExtensionRepo(trimmed);
+      await (isNovels ? addNovelRepo(trimmed) : addExtensionRepo(trimmed));
       setUrl("");
       setAddOpen(false);
     } catch (e) {
@@ -122,17 +138,18 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
         </button>
         <h1 className="text-lg font-semibold text-m-text">{t("extensionStores")}</h1>
       </header>
+      <KindTabs value={browseKind} onChange={setBrowseKind} />
 
       <div className="flex-1 overflow-y-auto p-4 pb-24">
-        {extensionRepos.length === 0 ? (
+        {stores.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
             <p className="text-3xl text-m-muted">(・_・;)</p>
             <p className="text-sm text-m-muted">{t("noExtensionStores")}</p>
-            <p className="max-w-md text-xs text-m-muted">{t("storeIndexHint")}</p>
+            <p className="max-w-md text-xs text-m-muted">{hint}</p>
           </div>
         ) : (
           <ul className="mx-auto max-w-3xl space-y-2">
-            {extensionRepos.map((r) => (
+            {stores.map((r) => (
               <li
                 key={r.id}
                 className="flex items-center gap-3 rounded-xl border border-m-overlay/5 bg-m-surface px-4 py-3"
@@ -175,7 +192,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                     <Copy className="size-4" />
                   </button>
                   <button
-                    onClick={() => void deleteExtensionRepo(r.id)}
+                    onClick={() => void (isNovels ? deleteNovelRepo(r.id) : deleteExtensionRepo(r.id))}
                     className="rounded-full p-2 text-m-muted hover:bg-m-overlay/5 hover:text-m-error"
                     title={t("delete")}
                   >
@@ -204,7 +221,7 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md rounded-2xl bg-m-high p-6 shadow-2xl">
             <h2 className="text-lg font-semibold text-m-text">{t("addExtensionStore")}</h2>
-            <p className="mt-1 text-xs text-m-muted">{t("storeIndexHint")}</p>
+            <p className="mt-1 text-xs text-m-muted">{hint}</p>
             <label className="mt-4 block text-xs font-medium text-m-primary">{t("storeIndexUrl")}</label>
             <input
               autoFocus
@@ -214,7 +231,8 @@ function ExtensionStoresView({ onBack }: { onBack: () => void }) {
                 if (e.key === "Enter") void submit();
                 if (e.key === "Escape") setAddOpen(false);
               }}
-              placeholder="https://raw.githubusercontent.com/.../index.pb"
+              placeholder={`https://raw.githubusercontent.com/.../${isNovels ? "plugins.min.json" : "index.pb"}`}
+              dir="ltr"
               className="mt-1.5 w-full rounded-xl border border-m-overlay/10 bg-m-bg px-3.5 py-2.5 text-sm text-m-text outline-none select-text focus:border-m-primary"
             />
             {err && <p className="mt-2 text-xs text-m-error">{err}</p>}
@@ -794,6 +812,8 @@ function BrowseTabsView() {
     setBrowseTab,
     setBrowseView,
     loadExtensions,
+    novelRepos,
+    loadNovelRepos,
     installExtension,
     uninstallExtension,
     updateExtension,
@@ -820,8 +840,10 @@ function BrowseTabsView() {
   const [selectedMigrateSource, setSelectedMigrateSource] = useState<string | null>(null);
 
   useEffect(() => {
-    if (browseTab === "extensions") void loadExtensions();
-  }, [browseTab, loadExtensions]);
+    if (browseTab !== "extensions") return;
+    void loadExtensions();
+    void loadNovelRepos();
+  }, [browseTab, loadExtensions, loadNovelRepos]);
 
   // ---- Sources Tab Data ----
   const visibleSources = sources.filter(
@@ -1145,7 +1167,17 @@ function BrowseTabsView() {
               </div>
             )}
 
-            {isNovels && <p className="px-6 pt-3 text-xs text-m-muted">{t("pluginsFrom")}</p>}
+            {isNovels && novelRepos?.length === 0 && installedExts.length > 0 && (
+              <div className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border border-m-primary/20 bg-m-surface px-4 py-3 text-xs text-m-muted">
+                <span>{t("noNovelStores")}</span>
+                <button
+                  onClick={() => setBrowseView({ kind: "stores" })}
+                  className="shrink-0 font-semibold text-m-primary hover:underline"
+                >
+                  {t("extensionStores")}
+                </button>
+              </div>
+            )}
             {!isNovels && !extensionsPayload?.suwayomiConnected && (
               <div className="mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border border-m-primary/20 bg-m-surface px-4 py-3 text-xs text-m-muted">
                 <span>{t("suwayomiRequired")}</span>
@@ -1165,12 +1197,12 @@ function BrowseTabsView() {
             ) : installedExts.length === 0 && availableExtsByLang.length === 0 ? (
               <div className="flex h-64 flex-col items-center justify-center gap-3 p-6 text-center">
                 <p className="text-3xl text-m-muted">(・_・;)</p>
-                <p className="text-sm text-m-muted">{t(isNovels ? "noResults" : "noExtensionStores")}</p>
+                <p className="text-sm text-m-muted">{t("noExtensionStores")}</p>
                 <button
-                  onClick={() => (isNovels ? void loadExtensions(true) : setBrowseView({ kind: "stores" }))}
+                  onClick={() => setBrowseView({ kind: "stores" })}
                   className="rounded-full bg-m-primary px-5 py-2 text-sm font-semibold text-m-on-primary hover:bg-m-primary-alt"
                 >
-                  {isNovels ? m("action_retry") : t("extensionStores")}
+                  {t("extensionStores")}
                 </button>
               </div>
             ) : (

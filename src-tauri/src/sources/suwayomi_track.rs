@@ -3,6 +3,7 @@
 //! downloads.
 
 use super::suwayomi::SuwayomiBridge;
+use crate::downloads::{DownloadState, QueueItem};
 use crate::error::{AppError, AppResult};
 use crate::models::{TrackRecord, TrackSearchResult, TrackStatus, Tracker};
 use serde_json::{json, Value};
@@ -26,6 +27,53 @@ fn long(v: &Value) -> i64 {
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or("").to_string()
+}
+
+/// Suwayomi's own download queue.
+pub struct EngineQueue {
+    pub running: bool,
+    pub items: Vec<EngineDownload>,
+}
+
+pub struct EngineDownload {
+    pub chapter_id: i64,
+    pub chapter_name: String,
+    pub manga_id: i64,
+    pub manga_title: String,
+    pub source_id: String,
+    pub progress: f64,
+    pub downloading: bool,
+    pub failed: bool,
+}
+
+impl EngineDownload {
+    /// `ours`: the app's entry and chapter ids.
+    pub fn into_item(self, ours: Option<(i64, i64)>) -> QueueItem {
+        QueueItem {
+            chapter_id: ours.map(|(_, chapter)| chapter),
+            engine_id: Some(self.chapter_id),
+            manga_id: ours.map(|(manga, _)| manga),
+            manga_title: self.manga_title,
+            chapter_name: self.chapter_name,
+            state: match (self.failed, self.downloading) {
+                (true, _) => DownloadState::Error,
+                (_, true) => DownloadState::Downloading,
+                _ => DownloadState::Queued,
+            },
+            progress: Some(self.progress),
+            error: None,
+        }
+    }
+}
+
+/// A chapter Suwayomi has downloaded.
+pub struct EngineChapter {
+    pub chapter_id: i64,
+    pub chapter_name: String,
+    pub manga_id: i64,
+    pub manga_title: String,
+    pub source_id: String,
+    pub source_name: String,
 }
 
 pub fn suwayomi_manga_id(url: &str) -> AppResult<i64> {
@@ -204,9 +252,8 @@ impl SuwayomiBridge {
             return Ok(());
         }
         let q = "mutation($ids: [Int!]!) { enqueueChapterDownloads(input: { ids: $ids }) { downloadStatus { state } } }";
+        // Suwayomi starts downloading by itself.
         self.graphql(q, json!({ "ids": chapter_ids }), LONG).await?;
-        let start = "mutation { startDownloader(input: {}) { downloadStatus { state } } }";
-        self.graphql(start, json!({}), SHORT).await?;
         Ok(())
     }
 
@@ -217,6 +264,84 @@ impl SuwayomiBridge {
         let q = "mutation($ids: [Int!]!) { deleteDownloadedChapters(input: { ids: $ids }) { chapters { id } } }";
         self.graphql(q, json!({ "ids": chapter_ids }), LONG).await?;
         Ok(())
+    }
+
+    pub async fn download_queue(&self) -> AppResult<EngineQueue> {
+        let q = "query { downloadStatus { state queue { state progress chapter { id name } manga { id title sourceId } } } }";
+        let d = self.graphql(q, json!({}), SHORT).await?;
+        let status = &d["downloadStatus"];
+        Ok(EngineQueue {
+            running: status["state"].as_str() == Some("STARTED"),
+            items: status["queue"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|i| {
+                    let state = i["state"].as_str()?;
+                    (state != "FINISHED").then_some(())?;
+                    Some(EngineDownload {
+                        chapter_id: i["chapter"]["id"].as_i64()?,
+                        chapter_name: i["chapter"]["name"].as_str().unwrap_or_default().into(),
+                        manga_id: i["manga"]["id"].as_i64()?,
+                        manga_title: i["manga"]["title"].as_str().unwrap_or_default().into(),
+                        source_id: text(&i["manga"]["sourceId"]),
+                        progress: i["progress"].as_f64().unwrap_or(0.0),
+                        downloading: state == "DOWNLOADING",
+                        failed: state == "ERROR",
+                    })
+                })
+                .collect(),
+        })
+    }
+
+    /// Only call it when it changes something: Suwayomi answers once its state has changed.
+    pub async fn pause_downloads(&self, pause: bool) -> AppResult<()> {
+        let q = if pause {
+            "mutation { stopDownloader(input: {}) { downloadStatus { state } } }"
+        } else {
+            "mutation { startDownloader(input: {}) { downloadStatus { state } } }"
+        };
+        self.graphql(q, json!({}), LONG).await?;
+        Ok(())
+    }
+
+    /// Takes chapters that are in the queue out of it.
+    pub async fn dequeue_downloads(&self, chapter_ids: &[i64]) -> AppResult<()> {
+        if chapter_ids.is_empty() {
+            return Ok(());
+        }
+        let q = "mutation($ids: [Int!]!) { dequeueChapterDownloads(input: { ids: $ids }) { downloadStatus { state } } }";
+        self.graphql(q, json!({ "ids": chapter_ids }), LONG).await?;
+        Ok(())
+    }
+
+    pub async fn clear_downloads(&self) -> AppResult<()> {
+        let q = "mutation { clearDownloader(input: {}) { downloadStatus { state } } }";
+        self.graphql(q, json!({}), LONG).await?;
+        Ok(())
+    }
+
+    /// Every chapter Suwayomi has downloaded, in reading order.
+    pub async fn downloaded_chapters(&self) -> AppResult<Vec<EngineChapter>> {
+        let q = "query { chapters(condition: { isDownloaded: true }, order: [{ by: SOURCE_ORDER }]) {
+            nodes { id name manga { id title sourceId source { displayName } } } } }";
+        let d = self.graphql(q, json!({}), LONG).await?;
+        Ok(d["chapters"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| {
+                let m = &c["manga"];
+                Some(EngineChapter {
+                    chapter_id: c["id"].as_i64()?,
+                    chapter_name: c["name"].as_str().unwrap_or_default().into(),
+                    manga_id: m["id"].as_i64()?,
+                    manga_title: m["title"].as_str().unwrap_or_default().into(),
+                    source_id: text(&m["sourceId"]),
+                    source_name: m["source"]["displayName"].as_str().unwrap_or_default().into(),
+                })
+            })
+            .collect())
     }
 
     /// Suwayomi chapter id (as our chapter url) -> downloaded.

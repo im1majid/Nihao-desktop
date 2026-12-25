@@ -171,7 +171,7 @@ pub fn upsert_manga(conn: &mut Connection, source_id: &str, m: &ScannedManga, fa
                 name = excluded.name, chapter_number = excluded.chapter_number,
                 date_upload = excluded.date_upload, sort_order = excluded.sort_order,
                 scanlator = excluded.scanlator,
-                downloaded = excluded.downloaded OR EXISTS (SELECT 1 FROM chapter_texts t WHERE t.chapter_id = chapters.id)",
+                downloaded = excluded.downloaded OR EXISTS (SELECT 1 FROM chapter_files f WHERE f.chapter_id = chapters.id)",
             params![id, c.url, c.name, c.chapter_number, c.date_upload, c.order, c.scanlator, c.downloaded],
         )?;
     }
@@ -300,27 +300,114 @@ pub fn get_chapter_context(conn: &Connection, id: i64) -> AppResult<(Chapter, St
     Ok((chapter, source_id))
 }
 
-/// The text of a downloaded novel chapter.
-pub fn chapter_text(conn: &Connection, chapter_id: i64) -> AppResult<Option<String>> {
+/// Where a downloaded novel chapter is, relative to the novel downloads folder.
+pub fn chapter_file(conn: &Connection, chapter_id: i64) -> AppResult<Option<String>> {
     Ok(conn
-        .query_row("SELECT html FROM chapter_texts WHERE chapter_id = ?", [chapter_id], |r| r.get(0))
+        .query_row("SELECT path FROM chapter_files WHERE chapter_id = ?", [chapter_id], |r| r.get(0))
         .optional()?)
 }
 
-pub fn save_chapter_text(conn: &mut Connection, chapter_id: i64, html: &str) -> AppResult<()> {
+/// The folder that holds a novel's downloaded chapters, if it has any.
+pub fn novel_folder(conn: &Connection, manga_id: i64) -> AppResult<Option<String>> {
+    let path: Option<String> = conn
+        .query_row(
+            "SELECT f.path FROM chapter_files f JOIN chapters c ON c.id = f.chapter_id WHERE c.manga_id = ? LIMIT 1",
+            [manga_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(path.and_then(|p| p.rsplit_once('/').map(|(dir, _)| dir.to_string())))
+}
+
+/// Whether a downloaded chapter, or a deleted one whose file is still there, uses this path.
+/// Windows ignores case in file names, so this does too.
+pub fn chapter_file_taken(conn: &Connection, path: &str) -> AppResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM chapter_files WHERE path = ?1 COLLATE NOCASE)
+             OR EXISTS(SELECT 1 FROM orphan_files WHERE path = ?1 COLLATE NOCASE)",
+        [path],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn set_chapter_file(conn: &mut Connection, chapter_id: i64, path: &str) -> AppResult<()> {
     let tx = conn.transaction()?;
-    tx.execute("INSERT OR REPLACE INTO chapter_texts(chapter_id, html) VALUES (?1, ?2)", params![chapter_id, html])?;
+    tx.execute("INSERT OR REPLACE INTO chapter_files(chapter_id, path) VALUES (?1, ?2)", params![chapter_id, path])?;
     tx.execute("UPDATE chapters SET downloaded = 1 WHERE id = ?", [chapter_id])?;
     tx.commit()?;
     Ok(())
 }
 
-pub fn delete_chapter_texts(conn: &mut Connection, chapter_ids: &[i64]) -> AppResult<()> {
+/// Forgets the files of these chapters; they are then listed in `orphan_files`.
+pub fn remove_chapter_files(conn: &mut Connection, chapter_ids: &[i64]) -> AppResult<()> {
     let tx = conn.transaction()?;
     for id in chapter_ids {
-        if tx.execute("DELETE FROM chapter_texts WHERE chapter_id = ?", [id])? > 0 {
+        if tx.execute("DELETE FROM chapter_files WHERE chapter_id = ?", [id])? > 0 {
             tx.execute("UPDATE chapters SET downloaded = 0 WHERE id = ?", [id])?;
         }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn orphan_files(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT path FROM orphan_files")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn forget_orphan_file(conn: &Connection, path: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM orphan_files WHERE path = ?", [path])?;
+    Ok(())
+}
+
+/// Every downloaded novel chapter with its entry, in reading order, and its file.
+pub fn downloaded_novel_chapters(conn: &Connection) -> AppResult<Vec<(Manga, i64, String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.manga_id, c.id, c.name, f.path FROM chapter_files f JOIN chapters c ON c.id = f.chapter_id
+         ORDER BY c.manga_id, c.sort_order, c.id",
+    )?;
+    let rows: Vec<(i64, i64, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut mangas: std::collections::HashMap<i64, Manga> = std::collections::HashMap::new();
+    rows.into_iter()
+        .map(|(manga_id, id, name, path)| {
+            let manga = match mangas.get(&manga_id) {
+                Some(m) => m.clone(),
+                None => {
+                    let m = get_manga_by_id(conn, manga_id)?;
+                    mangas.insert(manga_id, m.clone());
+                    m
+                }
+            };
+            Ok((manga, id, name, path))
+        })
+        .collect()
+}
+
+/// Our entry id and chapter id for a chapter of `source_id`.
+pub fn find_chapter(conn: &Connection, source_id: &str, manga_url: &str, chapter_url: &str) -> AppResult<Option<(i64, i64)>> {
+    Ok(conn
+        .query_row(
+            "SELECT m.id, c.id FROM mangas m JOIN chapters c ON c.manga_id = m.id
+             WHERE m.source_id = ?1 AND m.url = ?2 AND c.url = ?3",
+            [source_id, manga_url, chapter_url],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Replaces which chapters of the sources with this id prefix count as downloaded.
+pub fn sync_downloaded(conn: &mut Connection, source_prefix: &str, downloaded: &[i64]) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "UPDATE chapters SET downloaded = 0 WHERE downloaded = 1 AND manga_id IN
+             (SELECT id FROM mangas WHERE substr(source_id, 1, length(?1)) = ?1)",
+        [source_prefix],
+    )?;
+    for id in downloaded {
+        tx.execute("UPDATE chapters SET downloaded = 1 WHERE id = ?", [id])?;
     }
     tx.commit()?;
     Ok(())
@@ -563,6 +650,33 @@ pub fn delete_extension_repo(conn: &Connection, id: i64) -> AppResult<()> {
     Ok(())
 }
 
+fn map_novel_repo(r: &rusqlite::Row) -> rusqlite::Result<NovelRepo> {
+    Ok(NovelRepo { id: r.get(0)?, index_url: r.get(1)?, name: r.get(2)?, website: r.get(3)? })
+}
+
+/// Stores of novel plugins, in the order they were added.
+pub fn get_novel_repos(conn: &Connection) -> AppResult<Vec<NovelRepo>> {
+    let mut stmt = conn.prepare("SELECT id, index_url, name, website FROM novel_repos ORDER BY id")?;
+    let rows = stmt.query_map([], map_novel_repo)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn insert_novel_repo(conn: &Connection, index_url: &str, name: &str, website: &str) -> AppResult<NovelRepo> {
+    let added = conn.execute(
+        "INSERT OR IGNORE INTO novel_repos(index_url, name, website, added_at) VALUES (?1, ?2, ?3, ?4)",
+        params![index_url, name, website, now_secs()],
+    )?;
+    if added == 0 {
+        return Err(AppError::InvalidInput("this extension store is already added".into()));
+    }
+    Ok(NovelRepo { id: conn.last_insert_rowid(), index_url: index_url.into(), name: name.into(), website: website.into() })
+}
+
+pub fn delete_novel_repo(conn: &Connection, id: i64) -> AppResult<()> {
+    conn.execute("DELETE FROM novel_repos WHERE id = ?", [id])?;
+    Ok(())
+}
+
 /// Ids of library membership for remote browse results: set of favorite urls of a source.
 pub fn favorite_urls(conn: &Connection, source_id: &str) -> AppResult<std::collections::HashSet<String>> {
     let mut stmt = conn.prepare("SELECT url FROM mangas WHERE source_id = ? AND favorite_at IS NOT NULL")?;
@@ -572,7 +686,7 @@ pub fn favorite_urls(conn: &Connection, source_id: &str) -> AppResult<std::colle
 
 pub fn get_recent_updates(conn: &Connection, limit: i64) -> AppResult<Vec<UpdateEntry>> {
     let mut stmt = conn.prepare(
-        "SELECT c.manga_id, m.title, c.id, c.name, c.chapter_number, c.date_upload
+        "SELECT c.manga_id, m.title, c.id, c.name, c.chapter_number, c.date_upload, c.downloaded
          FROM chapters c JOIN mangas m ON m.id = c.manga_id
          WHERE m.favorite_at IS NOT NULL AND c.read = 0
          ORDER BY COALESCE(c.date_upload, 0) DESC, c.id DESC LIMIT ?",
@@ -585,6 +699,7 @@ pub fn get_recent_updates(conn: &Connection, limit: i64) -> AppResult<Vec<Update
             chapter_name: r.get(3)?,
             chapter_number: r.get(4)?,
             date_upload: r.get(5)?,
+            downloaded: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -782,18 +897,25 @@ mod tests {
     }
 
     #[test]
-    fn downloaded_novel_text_survives_a_refresh() {
+    fn downloaded_novel_chapters_survive_a_refresh() {
         db().with(|c| {
             let novel = entry("n", &[1.0]);
             let id = upsert_manga(c, "ln:demo", &novel, true)?;
             let chapter = get_chapters_by_manga(c, id)?[0].id;
-            save_chapter_text(c, chapter, "<p>text</p>")?;
+            set_chapter_file(c, chapter, "a/1.html")?;
             upsert_manga(c, "ln:demo", &novel, true)?;
             assert!(get_chapter_by_id(c, chapter)?.downloaded);
-            assert_eq!(chapter_text(c, chapter)?.as_deref(), Some("<p>text</p>"));
-            delete_chapter_texts(c, &[chapter])?;
+            sync_downloaded(c, "suwayomi:", &[])?;
+            assert!(get_chapter_by_id(c, chapter)?.downloaded);
+            assert!(chapter_file_taken(c, "A/1.html")?);
+            remove_chapter_files(c, &[chapter])?;
             assert!(!get_chapter_by_id(c, chapter)?.downloaded);
-            assert_eq!(chapter_text(c, chapter)?, None);
+            assert_eq!(orphan_files(c)?, ["a/1.html"]);
+            forget_orphan_file(c, "a/1.html")?;
+            // The entry itself going away counts too.
+            set_chapter_file(c, chapter, "a/1.html")?;
+            c.execute("DELETE FROM mangas WHERE id = ?", [id])?;
+            assert_eq!(orphan_files(c)?, ["a/1.html"]);
             Ok(())
         })
         .unwrap();

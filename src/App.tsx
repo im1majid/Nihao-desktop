@@ -41,6 +41,7 @@ export default function App() {
     setBrowseView,
     setMoreSection,
     loadLastLibraryUpdate,
+    pollDownloads,
     refreshLibrary,
     themeId,
     themeMode,
@@ -63,8 +64,9 @@ export default function App() {
     void loadLibrary();
     void loadCategories();
     void loadLastLibraryUpdate();
+    void pollDownloads();
     if (useAppStore.getState().autoClearChapterCache) void api.clearImageCache().catch(() => {});
-  }, [loadLibrary, loadCategories, loadLastLibraryUpdate]);
+  }, [loadLibrary, loadCategories, loadLastLibraryUpdate, pollDownloads]);
 
   // Theme (Settings → Appearance), following the OS when set to System.
   useEffect(() => {
@@ -100,6 +102,8 @@ export default function App() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const offs = [
       listen<ReaderChanged>("reader:changed", (e) => {
+        void useAppStore.getState().pollDownloads();
+        if (e.payload.downloads) return;
         if (e.payload.tracking) useAppStore.setState((s) => ({ trackingRev: s.trackingRev + 1 }));
         clearTimeout(timer);
         timer = setTimeout(() => {
@@ -124,9 +128,10 @@ export default function App() {
         const st = useAppStore.getState();
         if (st.detail?.manga.id === e.payload) void st.refreshDetail();
       }),
-      listen<string>("novel:download-failed", (e) => {
+      listen<number>("downloads:changed", (e) => {
         const st = useAppStore.getState();
-        st.showToast(`${translate(st.language, "novelDownloadFailed")}: ${localizeError(st.language, e.payload)}`);
+        void st.pollDownloads();
+        if (st.detail?.manga.id === e.payload) void st.refreshDetail();
       }),
       listen<string>("webview:cookies-failed", (e) => {
         const st = useAppStore.getState();

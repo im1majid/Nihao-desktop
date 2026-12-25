@@ -436,26 +436,41 @@ function ReaderScreen() {
 
 function DownloadsScreen() {
   const { m, mp } = useM();
+  const t = useT();
   const { store, set } = usePref();
+  const ahead = [
+    { value: 0, label: m("disabled") },
+    ...[1, 2, 3, 5, 10, 20].map((n) => ({ value: n, label: mp("next_unread_chapters", n) })),
+  ];
   return (
     <>
+      <Row
+        title={t("manageDownloads")}
+        subtitle={t("manageDownloadsSummary")}
+        leading={<Download className="size-5 shrink-0 text-m-primary" />}
+        onClick={() => store.setMoreSection("downloaded")}
+      />
       <Group title={m("pref_category_delete_chapters")}>
         <SwitchPref title={m("pref_remove_after_marked_as_read")} checked={store.removeAfterMarkedRead} onChange={(v) => set("removeAfterMarkedRead", v)} />
       </Group>
-      <Group title={m("pref_category_auto_download")}>
+      <Group title={t("comics")}>
         <SwitchPref title={m("pref_download_new")} checked={store.autoDownloadNewChapters} onChange={store.setAutoDownloadNewChapters} />
-      </Group>
-      <Group title={m("download_ahead")}>
         <ListPref
           title={m("auto_download_while_reading")}
           value={store.downloadAheadCount}
-          options={[
-            { value: 0, label: m("disabled") },
-            ...[2, 3, 5, 10].map((n) => ({ value: n, label: mp("next_unread_chapters", n) })),
-          ]}
+          options={ahead}
           onChange={store.setDownloadAheadCount}
         />
-        <InfoPref>{m("download_ahead_info")}</InfoPref>
+      </Group>
+      <Group title={t("novels")}>
+        <SwitchPref title={m("pref_download_new")} checked={store.novelAutoDownloadNew} onChange={(v) => set("novelAutoDownloadNew", v)} />
+        <ListPref
+          title={m("auto_download_while_reading")}
+          value={store.novelDownloadAheadCount}
+          options={ahead}
+          onChange={(v) => set("novelDownloadAheadCount", v)}
+        />
+        <InfoPref>{t("downloadAheadInfo")}</InfoPref>
       </Group>
     </>
   );

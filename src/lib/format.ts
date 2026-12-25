@@ -3,6 +3,18 @@ import type { Language } from "../types/manga";
 /** Mihon's date format choices (Settings → Appearance → Date format); "" is the locale default. */
 export const DATE_FORMATS = ["", "MM/dd/yy", "dd/MM/yy", "yyyy-MM-dd", "dd MMM yyyy", "MMM dd, yyyy"];
 
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let n = bytes / 1024;
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 function formatPattern(d: Date, pattern: string, lang: Language): string {

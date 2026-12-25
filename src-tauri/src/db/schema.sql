@@ -89,9 +89,24 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
--- v5: text of downloaded novel chapters.
-CREATE TABLE IF NOT EXISTS chapter_texts (
+-- v6: stores of novel plugins, and downloaded novel chapters as files. Paths are relative to the
+-- novel downloads folder. (v5 kept the text in a table, chapter_texts; see `downloads.rs`.)
+CREATE TABLE IF NOT EXISTS novel_repos (
+    id         INTEGER NOT NULL PRIMARY KEY,
+    index_url  TEXT    NOT NULL UNIQUE,
+    name       TEXT    NOT NULL,
+    website    TEXT    NOT NULL DEFAULT '',
+    added_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chapter_files (
     chapter_id  INTEGER NOT NULL PRIMARY KEY,
-    html        TEXT    NOT NULL,
+    path        TEXT    NOT NULL UNIQUE,
     FOREIGN KEY(chapter_id) REFERENCES chapters(id) ON DELETE CASCADE
 );
+-- Files whose chapter is gone, however that happened. `downloads.rs` deletes them.
+CREATE TABLE IF NOT EXISTS orphan_files (path TEXT NOT NULL PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS chapter_file_deleted AFTER DELETE ON chapter_files
+BEGIN
+    INSERT OR IGNORE INTO orphan_files(path) VALUES (old.path);
+END;

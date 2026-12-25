@@ -4,15 +4,17 @@ import { mpt, mt, t, type MKey, type MPKey, type TKey } from "../i18n";
 import type { ThemeMode } from "../theme/applyTheme";
 import type { FlashColor, ReaderOrientation, SeriesReaderFlags, TappingInvertMode } from "../reader/settings";
 import { api, pickLocalFolder } from "../lib/tauri";
-import { notifyMain } from "../lib/readerWindow";
+import { IS_POPOUT, notifyMain } from "../lib/readerWindow";
 import { readerChapters } from "../lib/chapters";
 import { isNovelSource, kindOf, novelPages, type ContentKind } from "../lib/novel";
-import { DEFAULT_NOVEL_PREFS, type NovelPrefs } from "../reader/novelSettings";
+import { DEFAULT_NOVEL_PREFS, readNovelPrefs, type NovelPrefs } from "../reader/novelSettings";
 import type {
   BrowseTab,
   Category,
   Chapter,
   DownloadItem,
+  DownloadQueue,
+  DownloadedChapter,
   ExtensionRepo,
   ExtensionsPayload,
   GlobalSearchResult,
@@ -23,6 +25,7 @@ import type {
   MangaDetail,
   MangaWithCounts,
   NavTab,
+  NovelRepo,
   Page,
   ReaderMode,
   RemoteMangaItem,
@@ -34,6 +37,8 @@ import type {
 export type MoreSection =
   | "root"
   | "downloads"
+  /** The same page, opened from Settings at what is downloaded. */
+  | "downloaded"
   | "categories"
   | "stats"
   | "storage"
@@ -198,6 +203,9 @@ export interface Prefs extends NovelPrefs {
   grayscale: boolean;
   invertedColors: boolean;
   removeAfterMarkedRead: boolean;
+  /** Like `autoDownloadNewChapters` and `downloadAheadCount`, for novels. */
+  novelAutoDownloadNew: boolean;
+  novelDownloadAheadCount: number;
   trackAfterReading: boolean;
   trackOnMarkRead: AutoTrackState;
   hideInLibraryItems: boolean;
@@ -267,6 +275,8 @@ export const DEFAULT_PREFS: Prefs = {
   grayscale: false,
   invertedColors: false,
   removeAfterMarkedRead: false,
+  novelAutoDownloadNew: false,
+  novelDownloadAheadCount: 0,
   trackAfterReading: true,
   trackOnMarkRead: "always",
   hideInLibraryItems: false,
@@ -357,11 +367,14 @@ interface AppStore extends Prefs {
   updates: UpdateEntry[];
   sources: SourceInfo[];
   extensionRepos: ExtensionRepo[];
+  /** `null` until loaded. */
+  novelRepos: NovelRepo[] | null;
   extensionsPayload: ExtensionsPayload | null;
   suwayomiStatus: SuwayomiStatus | null;
   libraryStats: LibraryStats | null;
   lastLibraryUpdate: number | null;
   downloadQueue: DownloadItem[];
+  downloadsPaused: boolean;
   globalSearch: GlobalSearchState;
   /** In-flight extension operations by pkgName; their buttons stay disabled until done. */
   extensionOps: Record<string, ExtensionOp>;
@@ -427,12 +440,21 @@ interface AppStore extends Prefs {
   setMangaCategories: (mangaId: number, ids: number[]) => Promise<void>;
   deleteHistoryEntry: (id: number) => Promise<void>;
   clearHistory: () => Promise<void>;
-  queueDownload: (u: UpdateEntry) => void;
-  clearDownloadQueue: () => void;
+  /** Re-reads the download queue, again and again for as long as it moves. */
+  pollDownloads: () => Promise<void>;
+  /** Re-reads which chapters of a comic are downloaded. */
+  syncDownloadState: (mangaId: number) => Promise<void>;
+  setDownloadsPaused: (paused: boolean) => Promise<void>;
+  /** Without items: all of them. */
+  cancelDownloads: (items?: DownloadItem[]) => Promise<void>;
+  deleteDownloads: (chapters: DownloadedChapter[]) => Promise<void>;
 
   // extensions & suwayomi
   loadExtensionRepos: () => Promise<void>;
   addExtensionRepo: (url: string) => Promise<void>;
+  loadNovelRepos: () => Promise<void>;
+  addNovelRepo: (url: string) => Promise<void>;
+  deleteNovelRepo: (id: number) => Promise<void>;
   deleteExtensionRepo: (id: number) => Promise<void>;
   /** `force`: re-check the stores for extension updates now. */
   loadExtensions: (force?: boolean) => Promise<void>;
@@ -503,6 +525,17 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+const DOWNLOAD_POLL_MS = 1500;
+let downloadTimer: ReturnType<typeof setTimeout> | undefined;
+/** Numbers the polls, so an answer that a newer one overtook is ignored. */
+let downloadPoll = 0;
+
+/** How the backend names chapters: comics by the engine's id, novels by the app's own. */
+const downloadIds = (list: Pick<DownloadItem, "chapterId" | "engineId">[]) => ({
+  chapterIds: list.flatMap((c) => c.chapterId ?? []),
+  engineIds: list.flatMap((c) => c.engineId ?? []),
+});
+
 /** localStorage key of the saved settings. */
 export const SETTINGS_KEY = "nihao-settings";
 /** Settings saved before the app was renamed to Nihao. */
@@ -542,17 +575,25 @@ export const useAppStore = create<AppStore>()(
         }
       };
 
-      /** Mihon's "Download ahead": queues the next unread chapters of library entries. */
+      /** Mihon's "Download ahead": keeps the next unread chapters of library entries downloaded. */
       const downloadAhead = (chapterId: number) => {
-        const { downloadAheadCount, detail } = get();
-        if (downloadAheadCount <= 0 || !detail?.manga.favorite) return;
+        const { downloadAheadCount, novelDownloadAheadCount, detail } = get();
+        const count = isNovelSource(detail?.manga.sourceId) ? novelDownloadAheadCount : downloadAheadCount;
+        if (count <= 0 || !detail?.manga.favorite) return;
         const list = readerChapters(detail.chapters, get().chapterSettingsFor(detail.manga.id), chapterId, false);
         const ahead = list
           .slice(list.findIndex((c) => c.id === chapterId) + 1)
-          .filter((c) => !c.read && !c.downloaded)
-          .slice(0, downloadAheadCount)
+          .filter((c) => !c.read)
+          .slice(0, count)
+          // Counted first: reading on must not pile up more than `count` chapters.
+          .filter((c) => !c.downloaded)
           .map((c) => c.id);
-        if (ahead.length) void api.downloadChapters(ahead).catch(() => {});
+        if (ahead.length) {
+          void api
+            .downloadChapters(ahead, true)
+            .then(() => get().pollDownloads())
+            .catch(() => {});
+        }
       };
 
       const toggleInList = (list: string[], item: string) =>
@@ -625,13 +666,7 @@ export const useAppStore = create<AppStore>()(
             if (ids.length === 0) return;
             const n = await api.downloadChapters(ids);
             get().showToast(`${t(get().language, "downloadQueued")} (${n})`);
-            const id = get().selectedMangaId;
-            if (id !== null) {
-              // Suwayomi downloads in the background; pick up finished ones shortly after.
-              setTimeout(() => {
-                if (get().selectedMangaId === id) void api.refreshDownloadState(id).then(() => get().refreshDetail());
-              }, 8000);
-            }
+            await get().pollDownloads();
           }),
         refreshManga: () =>
           guard(async () => {
@@ -675,11 +710,13 @@ export const useAppStore = create<AppStore>()(
         updates: [],
         sources: [],
         extensionRepos: [],
+        novelRepos: null,
         extensionsPayload: null,
         suwayomiStatus: null,
         libraryStats: null,
         lastLibraryUpdate: null,
         downloadQueue: [],
+        downloadsPaused: false,
         globalSearch: emptyGlobalSearch(),
         extensionOps: {},
 
@@ -749,8 +786,13 @@ export const useAppStore = create<AppStore>()(
               const res = await api.refreshLibrary(get().libraryUpdateSkip);
               set({ lastLibraryUpdate: res.timestamp });
               await Promise.all([get().loadLibrary(), get().loadUpdates()]);
-              if (get().autoDownloadNewChapters && res.newChapterIds.length > 0) {
-                await api.downloadChapters(res.newChapterIds).catch(() => 0);
+              const wanted = [
+                ...(get().autoDownloadNewChapters ? res.newChapterIds : []),
+                ...(get().novelAutoDownloadNew ? res.newNovelChapterIds : []),
+              ];
+              if (wanted.length > 0) {
+                await api.downloadChapters(wanted, true).catch(() => 0);
+                await get().pollDownloads();
               }
             } finally {
               set({ refreshing: false });
@@ -814,25 +856,57 @@ export const useAppStore = create<AppStore>()(
             set({ history: [] });
           }),
 
-        queueDownload: (u) =>
-          set((s) =>
-            s.downloadQueue.some((d) => d.chapterId === u.chapterId)
-              ? s
-              : {
-                  downloadQueue: [
-                    ...s.downloadQueue,
-                    {
-                      chapterId: u.chapterId,
-                      mangaId: u.mangaId,
-                      mangaTitle: u.mangaTitle,
-                      chapterName: u.chapterName,
-                      status: "queued",
-                      addedAt: Date.now(),
-                    },
-                  ],
-                },
-          ),
-        clearDownloadQueue: () => set({ downloadQueue: [] }),
+        pollDownloads: async () => {
+          if (IS_POPOUT) return notifyMain({ downloads: true });
+          clearTimeout(downloadTimer);
+          const run = ++downloadPoll;
+          const { downloadQueue: before, downloadsPaused } = get();
+          let queue: DownloadQueue;
+          try {
+            queue = await api.getDownloadQueue();
+          } catch {
+            return;
+          }
+          if (run !== downloadPoll) return;
+          if (queue.paused !== downloadsPaused || JSON.stringify(queue.items) !== JSON.stringify(before)) {
+            set({ downloadQueue: queue.items, downloadsPaused: queue.paused });
+          }
+          const waiting = queue.items.filter((i) => i.state !== "error");
+          if (waiting.length > 0 && !queue.paused) {
+            downloadTimer = setTimeout(() => void get().pollDownloads(), DOWNLOAD_POLL_MS);
+          }
+          // Comics that left the queue: their chapters show as downloaded now.
+          const open = get().selectedMangaId;
+          const left = before.some(
+            (b) => b.engineId !== null && b.mangaId === open && !queue.items.some((i) => i.engineId === b.engineId),
+          );
+          if (left && open !== null) await get().syncDownloadState(open);
+        },
+        syncDownloadState: async (mangaId) => {
+          try {
+            await api.refreshDownloadState(mangaId);
+            if (get().selectedMangaId === mangaId) await get().refreshDetail();
+          } catch {
+            /* the engine is off: the flags stay as they were */
+          }
+        },
+        setDownloadsPaused: (paused) =>
+          guard(async () => {
+            await api.setDownloadsPaused(paused);
+            await get().pollDownloads();
+          }),
+        cancelDownloads: (items) =>
+          guard(async () => {
+            const { chapterIds, engineIds } = downloadIds(items ?? []);
+            await (items ? api.cancelDownloads(chapterIds, engineIds) : api.cancelDownloads());
+            await get().pollDownloads();
+          }),
+        deleteDownloads: (chapters) =>
+          guard(async () => {
+            const { chapterIds, engineIds } = downloadIds(chapters);
+            await api.deleteDownloads(chapterIds, engineIds);
+            await get().refreshDetail();
+          }),
 
         loadExtensionRepos: () =>
           guard(async () => { set({ extensionRepos: (await api.getExtensionRepos()) ?? [] }); }),
@@ -846,6 +920,18 @@ export const useAppStore = create<AppStore>()(
             await api.deleteExtensionRepo(id);
             set({ extensionRepos: (await api.getExtensionRepos()) ?? [] });
             await Promise.all([get().loadExtensions(), get().loadSources()]);
+          }),
+        loadNovelRepos: () => guard(async () => { set({ novelRepos: (await api.getNovelRepos()) ?? [] }); }),
+        addNovelRepo: async (url) => {
+          await api.addNovelRepo(url);
+          set({ novelRepos: (await api.getNovelRepos()) ?? [] });
+          await get().loadExtensions();
+        },
+        deleteNovelRepo: (id) =>
+          guard(async () => {
+            await api.deleteNovelRepo(id);
+            set({ novelRepos: (await api.getNovelRepos()) ?? [] });
+            await get().loadExtensions();
           }),
         loadExtensions: (force) =>
           guard(async () => {
@@ -983,10 +1069,7 @@ export const useAppStore = create<AppStore>()(
             const detail = await api.getMangaDetail(id);
             set({ selectedMangaId: id, detail });
             // Downloads happen in Suwayomi; refresh the flags without blocking the screen.
-            void api
-              .refreshDownloadState(id)
-              .then(() => (get().selectedMangaId === id ? get().refreshDetail() : undefined))
-              .catch(() => {});
+            void get().syncDownloadState(id);
           }),
         openRemoteManga: (sourceId, mangaUrl) =>
           guard(async () => {
@@ -1011,6 +1094,7 @@ export const useAppStore = create<AppStore>()(
                 ? // Scanlators differ between sources, so that filter starts empty.
                   { ...s.chapterSettings, [to]: { ...s.chapterSettings[from], excludedScanlators: [] } }
                 : s.chapterSettings,
+              novelLooks: s.novelLooks[fromId] ? { ...s.novelLooks, [toId]: s.novelLooks[fromId] } : s.novelLooks,
             };
           });
           await Promise.all([get().loadLibrary(), get().loadHistory(), get().loadUpdates(), get().openManga(toId)]);
@@ -1142,6 +1226,7 @@ export const useAppStore = create<AppStore>()(
         return {
           ...current,
           ...p,
+          ...readNovelPrefs(p),
           imageScaleType: typeof p.imageScaleType === "number" ? p.imageScaleType : (legacyScale ?? current.imageScaleType),
           verticalNavigator: Array.isArray(p.verticalNavigator) ? p.verticalNavigator : current.verticalNavigator,
           readerSeries: p.readerSeries && typeof p.readerSeries === "object" ? p.readerSeries : {},

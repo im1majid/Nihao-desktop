@@ -3,6 +3,7 @@ use crate::db::queries;
 use crate::error::{AppError, AppResult};
 use crate::models::*;
 use crate::sources::local::LOCAL_SOURCE_ID;
+use crate::sources::novel::NOVEL_PREFIX;
 use crate::AppState;
 use std::path::Path;
 use tauri::State;
@@ -128,7 +129,7 @@ const SKIP_COMPLETED: &str = "completed";
 pub async fn refresh_library(state: State<'_, AppState>, skip: Option<Vec<String>>) -> AppResult<LibraryUpdateResult> {
     let skip = skip.unwrap_or_default();
     let favorites = state.db.with(|c| queries::get_library(c, None, None, true))?;
-    let mut new_chapter_ids = Vec::new();
+    let (mut new_chapter_ids, mut new_novel_chapter_ids) = (Vec::new(), Vec::new());
     for entry in favorites {
         let read_any = entry.chapter_count > entry.unread_count;
         if (skip.iter().any(|s| s == SKIP_HAS_UNREAD) && entry.unread_count > 0)
@@ -138,14 +139,18 @@ pub async fn refresh_library(state: State<'_, AppState>, skip: Option<Vec<String
             continue;
         }
         if let Ok(ids) = refresh_one(&state, &entry.manga).await {
-            new_chapter_ids.extend(ids);
+            if entry.manga.source_id.starts_with(NOVEL_PREFIX) {
+                new_novel_chapter_ids.extend(ids);
+            } else {
+                new_chapter_ids.extend(ids);
+            }
         }
     }
     let now = queries::now_secs();
     state
         .db
         .with(|c| queries::set_setting(c, "last_library_update", &now.to_string()))?;
-    Ok(LibraryUpdateResult { timestamp: now, new_chapter_ids })
+    Ok(LibraryUpdateResult { timestamp: now, new_chapter_ids, new_novel_chapter_ids })
 }
 
 /// Re-fetches one entry from its source. Returns the ids of chapters that weren't known before.

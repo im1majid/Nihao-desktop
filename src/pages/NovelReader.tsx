@@ -3,7 +3,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  AlignJustify,
   AppWindow,
   ArrowLeft,
   Bookmark,
@@ -11,19 +10,20 @@ import {
   ChevronRight,
   Globe,
   Loader2,
-  Minus,
   PanelLeftClose,
-  Plus,
   RotateCw,
-  Type,
+  Palette,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Keep, KeepFilled } from "../components/MihonIcons.generated";
+import NovelDesign from "../components/reader/NovelDesign";
 import { localizeError } from "../lib/errors";
 import { cleanChapter, loadChapterText, type CleanChapter } from "../lib/novel";
 import { dockToMain, notifyMain } from "../lib/readerWindow";
-import { api } from "../lib/tauri";
-import { NOVEL_FONTS, NOVEL_THEMES, type NovelFont, type NovelTheme } from "../reader/novelSettings";
+import { api, getAssetUrl } from "../lib/tauri";
+import { lookOf, novelColors, novelFontCss, registerNovelFonts, registerUserFont } from "../reader/novelSettings";
 import { useAppStore, useM, useT } from "../store/useAppStore";
+import type { ReaderAsset } from "../types/manga";
 
 const LAST = 100;
 /** Preload the next chapter from here on. */
@@ -46,91 +46,6 @@ function BarButton({ label, onClick, disabled, active, children }: {
     >
       {children}
     </button>
-  );
-}
-
-function Stepper({ label, value, onLess, onMore }: { label: string; value: string; onLess?: () => void; onMore?: () => void }) {
-  const btn = "rounded-full bg-m-highest p-1.5 text-m-text hover:text-m-primary disabled:opacity-30";
-  return (
-    <div className="flex items-center gap-3 py-2">
-      <span className="flex-1 text-sm text-m-text">{label}</span>
-      <button className={btn} onClick={onLess} disabled={!onLess} aria-label={`${label} -`}>
-        <Minus className="size-4" />
-      </button>
-      <span className="w-12 text-center text-sm text-m-muted" dir="ltr">
-        {value}
-      </span>
-      <button className={btn} onClick={onMore} disabled={!onMore} aria-label={`${label} +`}>
-        <Plus className="size-4" />
-      </button>
-    </div>
-  );
-}
-
-function TextSettings() {
-  const t = useT();
-  const s = useAppStore();
-  const step = (key: "novelFontSize" | "novelLineHeight" | "novelWidth", by: number, min: number, max: number) => {
-    const next = Math.round((s[key] + by) * 10) / 10;
-    return next < min || next > max ? undefined : () => s.setPref(key, next);
-  };
-  const chip = (active: boolean) =>
-    `rounded-full px-3 py-1.5 text-xs font-medium ${active ? "bg-m-pill text-m-primary" : "bg-m-highest text-m-muted hover:text-m-text"}`;
-  return (
-    <div className="absolute end-3 top-full z-30 mt-2 w-80 rounded-2xl bg-m-high p-4 shadow-2xl">
-      <Stepper
-        label={t("novelFontSize")}
-        value={String(s.novelFontSize)}
-        onLess={step("novelFontSize", -1, 12, 44)}
-        onMore={step("novelFontSize", 1, 12, 44)}
-      />
-      <Stepper
-        label={t("novelLineHeight")}
-        value={s.novelLineHeight.toFixed(1)}
-        onLess={step("novelLineHeight", -0.1, 1.2, 3)}
-        onMore={step("novelLineHeight", 0.1, 1.2, 3)}
-      />
-      <Stepper
-        label={t("novelWidth")}
-        value={String(s.novelWidth)}
-        onLess={step("novelWidth", -80, 440, 1640)}
-        onMore={step("novelWidth", 80, 440, 1640)}
-      />
-      <button
-        onClick={() => s.setPref("novelJustify", !s.novelJustify)}
-        className="flex w-full items-center gap-3 py-2 text-sm text-m-text"
-      >
-        <span className="flex-1 text-start">{t("novelJustify")}</span>
-        <AlignJustify className={`size-5 ${s.novelJustify ? "text-m-primary" : "text-m-muted opacity-50"}`} />
-      </button>
-      <p className="pb-2 pt-3 text-xs font-semibold text-m-primary">{t("novelFont")}</p>
-      <div className="flex flex-wrap gap-2">
-        {(Object.keys(NOVEL_FONTS) as NovelFont[]).map((f) => (
-          <button
-            key={f}
-            onClick={() => s.setPref("novelFont", f)}
-            className={chip(s.novelFont === f)}
-            style={{ fontFamily: NOVEL_FONTS[f].css }}
-          >
-            {NOVEL_FONTS[f].label}
-          </button>
-        ))}
-      </div>
-      <p className="pb-2 pt-4 text-xs font-semibold text-m-primary">{t("novelBackground")}</p>
-      <div className="flex gap-3">
-        {(Object.keys(NOVEL_THEMES) as NovelTheme[]).map((k) => (
-          <button
-            key={k}
-            onClick={() => s.setPref("novelTheme", k)}
-            aria-label={k}
-            className={`flex size-9 items-center justify-center rounded-full border-2 text-sm ${s.novelTheme === k ? "border-m-primary" : "border-m-overlay/20"}`}
-            style={{ background: NOVEL_THEMES[k].bg, color: NOVEL_THEMES[k].fg }}
-          >
-            {k === "app" ? "A" : "ع"}
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -179,6 +94,18 @@ export default function NovelReader({ popout }: { popout: boolean }) {
     return () => void off.then((f) => f()).catch(() => {});
   }, []);
 
+  // ---- the user's pictures and fonts ----
+  const [assets, setAssets] = useState<ReaderAsset[]>([]);
+  const loadAssets = useCallback(async () => {
+    const list = await api.listReaderAssets();
+    for (const a of list) if (a.kind === "font") registerUserFont(a.file, getAssetUrl(a.file));
+    setAssets(list);
+  }, []);
+  useEffect(() => {
+    registerNovelFonts();
+    loadAssets().catch(() => {});
+  }, [loadAssets]);
+
   // ---- position ----
   /** How far the text itself can be scrolled; the buttons below it don't count. */
   const range = () => {
@@ -211,10 +138,15 @@ export default function NovelReader({ popout }: { popout: boolean }) {
   }, [text, settle, setPage]);
 
   // Keep the place when the text is laid out anew.
-  const { novelFont, novelFontSize, novelLineHeight, novelWidth, novelTheme, novelJustify } = s;
+  const { style } = lookOf(s, mangaId);
   useLayoutEffect(() => {
     if (text) settle(pageRef.current);
-  }, [novelFont, novelFontSize, novelLineHeight, novelWidth, novelJustify]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [style.font, style.fontSize, style.bold, style.lineHeight, style.paragraphGap, style.width, style.align]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onFonts = () => settle(pageRef.current);
+    document.fonts.addEventListener("loadingdone", onFonts);
+    return () => document.fonts.removeEventListener("loadingdone", onFonts);
+  }, [settle]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -283,9 +215,27 @@ export default function NovelReader({ popout }: { popout: boolean }) {
     return () => void off.then((f) => f()).catch(() => {});
   }, [popout, save, mangaId]);
 
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  useEffect(() => {
+    if (!popout) return;
+    void getCurrentWindow()
+      .isAlwaysOnTop()
+      .then(setAlwaysOnTop)
+      .catch(() => {});
+  }, [popout]);
+  const togglePin = () => {
+    const next = !alwaysOnTop;
+    void getCurrentWindow()
+      .setAlwaysOnTop(next)
+      .then(() => setAlwaysOnTop(next))
+      .catch(() => {});
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || useAppStore.getState().confirmRequest) return;
+      // Typing a name, or moving a slider with the arrows.
+      if (e.key !== "Escape" && (e.target as Element).closest?.("input, [role=slider]")) return;
       if (e.key === "Escape") {
         if (settingsOpen) setSettingsOpen(false);
         else void close();
@@ -326,12 +276,29 @@ export default function NovelReader({ popout }: { popout: boolean }) {
     }
   };
 
-  const colors = NOVEL_THEMES[novelTheme] ?? NOVEL_THEMES.app;
+  const colors = novelColors(style);
   const chapterButton =
     "flex min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl border border-current/20 px-4 py-3.5 text-sm font-medium hover:bg-current/10 disabled:opacity-30";
 
   return (
-    <div className="relative flex h-full flex-col" style={{ background: colors.bg, color: colors.fg }}>
+    <div className="relative isolate flex h-full flex-col" style={{ background: colors.background, color: colors.color }}>
+      {style.image && (
+        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden>
+          <div
+            className="absolute"
+            style={{
+              // Larger than the window, so a blurred picture has no pale edges.
+              inset: -2 * style.imageBlur,
+              backgroundImage: `url("${getAssetUrl(style.image)}")`,
+              backgroundPosition: "center",
+              backgroundSize: style.imageFit === "tile" ? "auto" : style.imageFit,
+              backgroundRepeat: style.imageFit === "tile" ? "repeat" : "no-repeat",
+              filter: style.imageBlur ? `blur(${style.imageBlur}px)` : undefined,
+            }}
+          />
+          <div className="absolute inset-0" style={{ background: colors.background, opacity: style.imageDim / 100 }} />
+        </div>
+      )}
       {!barsHidden && (
         <header className="relative z-20 flex h-14 shrink-0 items-center gap-1 bg-m-surface px-3">
           <BarButton label={t("back")} onClick={() => void close()}>
@@ -350,11 +317,18 @@ export default function NovelReader({ popout }: { popout: boolean }) {
           <BarButton label={t(popout ? "returnToMainWindow" : "openInSeparateWindow")} onClick={() => void switchWindow()}>
             {popout ? <PanelLeftClose className="size-5" /> : <AppWindow className="size-5" />}
           </BarButton>
-          <BarButton label={t("novelTextSettings")} active={settingsOpen} onClick={() => setSettingsOpen((v) => !v)}>
-            <Type className="size-5" />
+          {popout && (
+            <BarButton label={t("alwaysOnTop")} active={alwaysOnTop} onClick={togglePin}>
+              {alwaysOnTop ? <KeepFilled className="size-5" /> : <Keep className="size-5" />}
+            </BarButton>
+          )}
+          <BarButton label={t("novelDesign")} active={settingsOpen} onClick={() => setSettingsOpen((v) => !v)}>
+            <Palette className="size-5" />
           </BarButton>
-          {settingsOpen && <TextSettings />}
         </header>
+      )}
+      {settingsOpen && !barsHidden && (
+        <NovelDesign mangaId={mangaId} assets={assets} onAssets={loadAssets} onClose={() => setSettingsOpen(false)} />
       )}
 
       <div
@@ -365,7 +339,7 @@ export default function NovelReader({ popout }: { popout: boolean }) {
           if (settingsOpen) setSettingsOpen(false);
           else if (!window.getSelection()?.toString()) setBarsHidden((v) => !v);
         }}
-        className="relative min-h-0 flex-1 overflow-y-auto px-6 outline-none"
+        className={`relative min-h-0 flex-1 overflow-y-auto px-6 outline-none ${settingsOpen && !barsHidden ? "lg:me-96" : ""}`}
       >
         {error ? (
           <div className="flex h-full flex-col items-center justify-center gap-5 text-center" onClick={(e) => e.stopPropagation()}>
@@ -390,21 +364,30 @@ export default function NovelReader({ popout }: { popout: boolean }) {
             <Loader2 className="size-8 animate-spin text-m-primary" />
           </div>
         ) : (
-          <div className="mx-auto" style={{ maxWidth: novelWidth }}>
-            <h1 className="pb-6 pt-10 text-center text-2xl font-semibold leading-snug" dir="auto">
+          <div className="mx-auto" style={{ maxWidth: style.width }}>
+            <h1
+              className="pb-6 pt-10 text-center text-2xl font-semibold leading-snug"
+              style={{ color: colors.title, fontFamily: novelFontCss(style.font) }}
+              dir="auto"
+            >
               {chapter.name}
             </h1>
             <div
               ref={article}
               dir={text.rtl ? "rtl" : "ltr"}
               className="novel-text select-text"
-              style={{
-                fontFamily: NOVEL_FONTS[novelFont]?.css,
-                fontSize: novelFontSize,
-                lineHeight: novelLineHeight,
-                textAlign: novelJustify ? "justify" : "start",
-                whiteSpace: text.plain ? "pre-line" : undefined,
-              }}
+              style={
+                {
+                  fontFamily: novelFontCss(style.font),
+                  fontSize: style.fontSize,
+                  fontWeight: style.bold ? 700 : undefined,
+                  lineHeight: style.lineHeight,
+                  textAlign: style.align,
+                  whiteSpace: text.plain ? "pre-line" : undefined,
+                  "--novel-gap": `${style.paragraphGap}em`,
+                  "--novel-title": colors.title,
+                } as CSSProperties
+              }
             />
             <div className="flex gap-3 pb-16 pt-12" onClick={(e) => e.stopPropagation()}>
               <button className={chapterButton} disabled={!prev} onClick={() => void go(-1)}>

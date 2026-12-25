@@ -13,8 +13,10 @@ export interface ReaderRequest {
 
 /** Payload of `reader:changed`: progress, read state, bookmarks or tracking changed. */
 export interface ReaderChanged {
-  mangaId: number;
+  mangaId?: number;
   tracking?: boolean;
+  /** Only the download queue changed. */
+  downloads?: boolean;
 }
 
 function currentLabel(): string {

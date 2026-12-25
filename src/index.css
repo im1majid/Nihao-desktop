@@ -100,7 +100,7 @@ body {
 .novel-text ul,
 .novel-text ol,
 .novel-text table {
-  margin: 0 0 1em;
+  margin: 0 0 var(--novel-gap, 1em);
 }
 .novel-text p,
 .novel-text li,
@@ -116,6 +116,7 @@ body {
 .novel-text h2,
 .novel-text h3,
 .novel-text h4 {
+  color: var(--novel-title, inherit);
   font-size: 1.2em;
   font-weight: 600;
   margin: 1.4em 0 0.8em;

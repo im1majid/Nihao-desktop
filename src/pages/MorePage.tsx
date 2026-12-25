@@ -16,55 +16,10 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ComponentType } from "react";
 import NihaoLogo from "../components/NihaoLogo";
+import DownloadsPage from "./DownloadsPage";
 import SettingsPage from "./SettingsPage";
 import Switch from "../components/Switch";
-import { useAppStore, useT } from "../store/useAppStore";
-
-// ============================================================================
-// Download Queue Sub-screen
-// ============================================================================
-function DownloadQueueView({ onBack }: { onBack: () => void }) {
-  const t = useT();
-  const { downloadQueue: rawQueue, clearDownloadQueue } = useAppStore();
-  const downloadQueue = rawQueue ?? [];
-
-  return (
-    <div className="flex h-full flex-col bg-m-bg">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-m-overlay/5 px-4">
-        <button onClick={onBack} className="rounded-full p-2 text-m-text hover:bg-m-overlay/5">
-          <ArrowLeft className="size-5 rtl:rotate-180" />
-        </button>
-        <h1 className="text-lg font-semibold text-m-text">{t("downloadQueue")}</h1>
-        {downloadQueue.length > 0 && (
-          <button
-            onClick={clearDownloadQueue}
-            className="ms-auto rounded-full px-3 py-1.5 text-xs font-medium text-m-primary hover:bg-m-overlay/5"
-          >
-            {t("clearQueue")}
-          </button>
-        )}
-      </header>
-      {downloadQueue.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="text-4xl text-m-muted">(╬ಠ益ಠ)</p>
-          <p className="text-sm text-m-muted">{t("noDownloads")}</p>
-        </div>
-      ) : (
-        <ul className="flex-1 divide-y divide-m-overlay/5 overflow-y-auto p-4">
-          {downloadQueue.map((d) => (
-            <li key={d.chapterId} className="flex items-center justify-between px-4 py-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-m-text">{d.mangaTitle}</p>
-                <p className="truncate text-xs text-m-muted">{d.chapterName}</p>
-              </div>
-              <span className="rounded-full bg-m-pill px-2.5 py-0.5 text-xs text-m-primary">{d.status}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+import { useAppStore, useM, useT } from "../store/useAppStore";
 
 // ============================================================================
 // Categories Sub-screen
@@ -235,6 +190,7 @@ function StatisticsView({ onBack }: { onBack: () => void }) {
 // ============================================================================
 export default function MorePage() {
   const t = useT();
+  const { m } = useM();
   const {
     downloadedOnly,
     incognitoMode,
@@ -248,7 +204,9 @@ export default function MorePage() {
 
   const downloadQueue = rawQueue ?? [];
 
-  if (moreSection === "downloads") return <DownloadQueueView onBack={() => setMoreSection("root")} />;
+  if (moreSection === "downloads") return <DownloadsPage initialTab="queue" onBack={() => setMoreSection("root")} />;
+  if (moreSection === "downloaded")
+    return <DownloadsPage initialTab="downloaded" onBack={() => setMoreSection("settings")} />;
   if (moreSection === "categories") return <CategoriesView onBack={() => setMoreSection("root")} />;
   if (moreSection === "stats") return <StatisticsView onBack={() => setMoreSection("root")} />;
   if (moreSection === "settings" || moreSection === "storage" || moreSection === "about")
@@ -346,7 +304,7 @@ export default function MorePage() {
         {/* Data / Management Rows */}
         <div className="py-1">
           {navRow(
-            t("downloadQueue"),
+            m("pref_category_downloads"),
             Download,
             () => setMoreSection("downloads"),
             downloadQueue.length > 0 ? `${downloadQueue.length}` : undefined,

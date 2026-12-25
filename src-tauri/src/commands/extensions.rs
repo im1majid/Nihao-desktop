@@ -90,8 +90,9 @@ fn mark_update_checked() {
 pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -> AppResult<ExtensionsPayload> {
     let repos = state.db.with(|c| queries::get_extension_repos(c))?;
     let novels = state.sources.novels().clone();
+    let novel_repos = state.db.with(|c| queries::get_novel_repos(c))?;
     let force = force.unwrap_or(false);
-    let novel_exts = tauri::async_runtime::spawn(async move { novels.extensions(force).await });
+    let novel_exts = tauri::async_runtime::spawn(async move { novels.extensions(&novel_repos, force).await });
     let mut set = JoinSet::new();
     for repo in repos {
         let http = state.http.clone();
@@ -176,8 +177,8 @@ pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -
     let mut installed = Vec::new();
     let mut available = Vec::new();
     let novel_exts = match novel_exts.await {
-        Ok((items, error)) => {
-            errors.extend(error);
+        Ok((items, novel_errors)) => {
+            errors.extend(novel_errors);
             items
         }
         Err(e) => {
@@ -204,13 +205,35 @@ pub async fn fetch_extensions(state: State<'_, AppState>, force: Option<bool>) -
 }
 
 #[tauri::command]
+pub async fn get_novel_repos(state: State<'_, AppState>) -> AppResult<Vec<NovelRepo>> {
+    state.db.with(|c| queries::get_novel_repos(c))
+}
+
+#[tauri::command]
+pub async fn add_novel_repo(state: State<'_, AppState>, index_url: String) -> AppResult<NovelRepo> {
+    let (url, name, website) = state.sources.novels().check_store(&index_url).await?;
+    state.db.with(|c| queries::insert_novel_repo(c, &url, &name, &website))
+}
+
+/// Plugins installed from the store keep working.
+#[tauri::command]
+pub async fn delete_novel_repo(state: State<'_, AppState>, repo_id: i64) -> AppResult<()> {
+    state.db.with(|c| queries::delete_novel_repo(c, repo_id))
+}
+
+async fn install_novel_plugin(state: &AppState, id: &str) -> AppResult<()> {
+    let stores = state.db.with(|c| queries::get_novel_repos(c))?;
+    state.sources.novels().install(&stores, id).await
+}
+
+#[tauri::command]
 pub async fn install_extension(
     state: State<'_, AppState>,
     pkg_name: String,
     apk_url: Option<String>,
 ) -> AppResult<()> {
     if let Some(id) = pkg_name.strip_prefix(NOVEL_PREFIX) {
-        return state.sources.novels().install(id).await;
+        return install_novel_plugin(&state, id).await;
     }
     // Serialize every extension file operation: Suwayomi writing two `.jar`s at once (or one
     // while another request deletes it) fails on Windows with a sharing violation.
@@ -236,7 +259,7 @@ pub async fn uninstall_extension(state: State<'_, AppState>, pkg_name: String) -
 #[tauri::command]
 pub async fn update_extension(state: State<'_, AppState>, pkg_name: String) -> AppResult<()> {
     if let Some(id) = pkg_name.strip_prefix(NOVEL_PREFIX) {
-        return state.sources.novels().install(id).await;
+        return install_novel_plugin(&state, id).await;
     }
     let _guard = state.ext_lock.lock().await;
     state.sources.suwayomi_bridge().update_extension(&pkg_name).await

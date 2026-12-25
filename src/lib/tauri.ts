@@ -4,6 +4,8 @@ import type {
   Category,
   Chapter,
   CloudflareStatus,
+  DownloadQueue,
+  DownloadedList,
   EngineStatus,
   ExtensionRepo,
   ExtensionsPayload,
@@ -12,6 +14,8 @@ import type {
   LibraryStats,
   LibraryUpdateResult,
   MangaTracking,
+  NovelRepo,
+  ReaderAsset,
   TrackPatch,
   TrackRecord,
   TrackSearchResult,
@@ -40,6 +44,8 @@ const BASE = navigator.userAgent.includes("Windows") ? "http://manga.localhost" 
 
 export const getCoverUrl = (mangaId: number) => `${BASE}/cover/${mangaId}`;
 export const getPageUrl = (chapterId: number, pageIndex: number) => `${BASE}/page/${chapterId}/${pageIndex}`;
+/** A picture or font the user added to the novel reader. */
+export const getAssetUrl = (file: string) => `${BASE}/asset/${encodeURIComponent(file)}`;
 /** `sourceId`: novel plugins say how their site wants image requests. */
 export const getProxyUrl = (url: string, sourceId?: string) =>
   url.startsWith("data:")
@@ -107,10 +113,28 @@ export const api = {
     call<void>("set_chapters_read", { chapterIds, read, deleteDownloaded }),
   setChaptersBookmark: (chapterIds: number[], bookmark: boolean) =>
     call<void>("set_chapters_bookmark", { chapterIds, bookmark }),
-  downloadChapters: (chapterIds: number[]) => call<number>("download_chapters", { chapterIds }),
+  getChapterWebUrl: (chapterId: number) => call<string | null>("get_chapter_web_url", { chapterId }),
+
+  // Downloads
+  /** `auto`: the app decided to, not the user, so a paused queue stays paused. */
+  downloadChapters: (chapterIds: number[], auto = false) => call<number>("download_chapters", { chapterIds, auto }),
+  getDownloadQueue: () => call<DownloadQueue>("get_download_queue"),
+  setDownloadsPaused: (paused: boolean) => call<void>("set_downloads_paused", { paused }),
+  /** Without any ids, empties the queue. */
+  cancelDownloads: (chapterIds?: number[], engineIds?: number[]) =>
+    call<void>("cancel_downloads", { chapterIds, engineIds }),
+  getDownloaded: () => call<DownloadedList>("get_downloaded"),
+  deleteDownloads: (chapterIds: number[], engineIds: number[]) =>
+    call<void>("delete_downloads", { chapterIds, engineIds }),
   deleteDownloadedChapters: (chapterIds: number[]) => call<void>("delete_downloaded_chapters", { chapterIds }),
   refreshDownloadState: (mangaId: number) => call<void>("refresh_download_state", { mangaId }),
-  getChapterWebUrl: (chapterId: number) => call<string | null>("get_chapter_web_url", { chapterId }),
+  /** Shows the downloads, or one entry's `folder`, in the file manager. */
+  openDownloadsFolder: (novels: boolean, folder?: string) => call<void>("open_downloads_folder", { novels, folder }),
+
+  // Novel reader: the user's own pictures and fonts
+  listReaderAssets: () => call<ReaderAsset[]>("list_reader_assets"),
+  addReaderAsset: (kind: ReaderAsset["kind"]) => call<ReaderAsset | null>("add_reader_asset", { kind }),
+  deleteReaderAsset: (file: string) => call<void>("delete_reader_asset", { file }),
 
   // Windows
   openReaderWindow: (mangaId: number, chapterId: number, page: number, title?: string) =>
@@ -152,6 +176,9 @@ export const api = {
   getExtensionRepos: () => call<ExtensionRepo[]>("get_extension_repos"),
   addExtensionRepo: (indexUrl: string) => call<ExtensionRepo>("add_extension_repo", { indexUrl }),
   deleteExtensionRepo: (repoId: number) => call<void>("delete_extension_repo", { repoId }),
+  getNovelRepos: () => call<NovelRepo[]>("get_novel_repos"),
+  addNovelRepo: (indexUrl: string) => call<NovelRepo>("add_novel_repo", { indexUrl }),
+  deleteNovelRepo: (repoId: number) => call<void>("delete_novel_repo", { repoId }),
   fetchExtensions: (force = false) => call<ExtensionsPayload>("fetch_extensions", { force }),
   installExtension: (pkgName: string, apkUrl?: string) => call<void>("install_extension", { pkgName, apkUrl }),
   uninstallExtension: (pkgName: string) => call<void>("uninstall_extension", { pkgName }),

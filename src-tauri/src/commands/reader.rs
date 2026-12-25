@@ -1,13 +1,14 @@
 use crate::db::queries;
 use crate::error::{AppError, AppResult};
 use crate::models::*;
-use crate::commands::tracking::{suwayomi_chapters, suwayomi_id_of};
-use crate::sources::novel::{NOVEL_PAGE_COUNT, NOVEL_PREFIX};
+use crate::commands::tracking::suwayomi_chapters;
+use crate::downloads::Downloads;
+use crate::sources::novel::NOVEL_PAGE_COUNT;
 use crate::sources::SUWAYOMI_PREFIX;
 use crate::AppState;
 use std::collections::HashMap;
-use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use std::sync::Arc;
+use tauri::State;
 
 #[tauri::command]
 pub async fn get_chapters(state: State<'_, AppState>, manga_id: i64) -> AppResult<Vec<Chapter>> {
@@ -30,13 +31,13 @@ pub async fn get_chapter_pages(state: State<'_, AppState>, chapter_id: i64) -> A
 
 /// A novel chapter's text, as HTML from its source. The reader cleans it before showing it.
 #[tauri::command]
-pub async fn get_chapter_text(state: State<'_, AppState>, chapter_id: i64) -> AppResult<String> {
-    load_chapter_text(&state, chapter_id).await
-}
-
-async fn load_chapter_text(state: &AppState, chapter_id: i64) -> AppResult<String> {
+pub async fn get_chapter_text(
+    state: State<'_, AppState>,
+    downloads: State<'_, Arc<Downloads>>,
+    chapter_id: i64,
+) -> AppResult<String> {
     let (chapter, source_id) = state.db.with(|c| queries::get_chapter_context(c, chapter_id))?;
-    let html = match state.db.with(|c| queries::chapter_text(c, chapter_id))? {
+    let html = match downloads.read_chapter(chapter_id)? {
         Some(saved) => saved,
         None => {
             let source = state
@@ -50,54 +51,6 @@ async fn load_chapter_text(state: &AppState, chapter_id: i64) -> AppResult<Strin
         state.db.with(|c| queries::set_page_count(c, chapter_id, NOVEL_PAGE_COUNT))?;
     }
     Ok(html)
-}
-
-/// Of `chapter_ids`, those of novels that are not downloaded yet, with their entries' ids.
-fn novel_chapters(state: &AppState, chapter_ids: &[i64]) -> AppResult<Vec<(i64, i64)>> {
-    state.db.with(|c| {
-        let mut out = Vec::new();
-        for id in chapter_ids {
-            let (chapter, source_id) = queries::get_chapter_context(c, *id)?;
-            if source_id.starts_with(NOVEL_PREFIX) && !chapter.downloaded {
-                out.push((*id, chapter.manga_id));
-            }
-        }
-        Ok(out)
-    })
-}
-
-/// Pause between two chapters, to go easy on the sites.
-const NOVEL_DOWNLOAD_PAUSE: Duration = Duration::from_millis(700);
-/// How many downloaded chapters the open screen may lag behind.
-const NOVEL_REFRESH_EVERY: usize = 5;
-static NOVEL_DOWNLOADS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// Saves novel chapters one after the other in the background.
-fn download_novel_chapters(app: AppHandle, chapters: Vec<(i64, i64)>) {
-    tauri::async_runtime::spawn(async move {
-        let _one = NOVEL_DOWNLOADS.lock().await;
-        let state = app.state::<AppState>();
-        let mut failed: Option<AppError> = None;
-        let count = chapters.len();
-        for (i, (id, manga_id)) in chapters.into_iter().enumerate() {
-            let saved = match load_chapter_text(&state, id).await {
-                Ok(html) => state.db.with(|c| queries::save_chapter_text(c, id, &html)),
-                Err(e) => Err(e),
-            };
-            if let Err(e) = saved {
-                failed.get_or_insert(e);
-            }
-            if (i + 1) % NOVEL_REFRESH_EVERY == 0 || i + 1 == count {
-                let _ = app.emit("manga:refreshed", manga_id);
-            }
-            if i + 1 < count {
-                tokio::time::sleep(NOVEL_DOWNLOAD_PAUSE).await;
-            }
-        }
-        if let Some(e) = failed {
-            let _ = app.emit("novel:download-failed", e.to_string());
-        }
-    });
 }
 
 #[tauri::command]
@@ -140,13 +93,14 @@ pub async fn mark_chapter_read(state: State<'_, AppState>, chapter_id: i64, read
 #[tauri::command]
 pub async fn set_chapters_read(
     state: State<'_, AppState>,
+    downloads: State<'_, Arc<Downloads>>,
     chapter_ids: Vec<i64>,
     read: bool,
     delete_downloaded: Option<bool>,
 ) -> AppResult<()> {
     state.db.with(|c| queries::set_chapters_read(c, &chapter_ids, read))?;
     if read && delete_downloaded.unwrap_or(false) {
-        state.db.with(|c| queries::delete_chapter_texts(c, &chapter_ids))?;
+        downloads.delete_chapters(&chapter_ids)?;
     }
     let bridge = state.sources.suwayomi_bridge();
     for (_, ids) in suwayomi_chapters(&state, &chapter_ids)? {
@@ -166,51 +120,6 @@ pub async fn set_chapters_read(
 #[tauri::command]
 pub async fn set_chapters_bookmark(state: State<'_, AppState>, chapter_ids: Vec<i64>, bookmark: bool) -> AppResult<()> {
     state.db.with(|c| queries::set_chapters_bookmark(c, &chapter_ids, bookmark))
-}
-
-/// Queues chapters in Suwayomi's downloader; the app saves novel chapters itself. Returns how many
-/// were queued.
-#[tauri::command]
-pub async fn download_chapters(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    chapter_ids: Vec<i64>,
-) -> AppResult<usize> {
-    let novels = novel_chapters(&state, &chapter_ids)?;
-    let novel_count = novels.len();
-    if novel_count > 0 {
-        download_novel_chapters(app, novels);
-    }
-    let groups = suwayomi_chapters(&state, &chapter_ids)?;
-    let ids: Vec<i64> = groups.into_iter().flat_map(|(_, ids)| ids).collect();
-    if ids.is_empty() {
-        if novel_count > 0 {
-            return Ok(novel_count);
-        }
-        return Err(AppError::InvalidInput(
-            "These chapters are already downloaded, or are local files".into(),
-        ));
-    }
-    state.sources.suwayomi_bridge().enqueue_downloads(&ids).await?;
-    Ok(ids.len() + novel_count)
-}
-
-#[tauri::command]
-pub async fn delete_downloaded_chapters(state: State<'_, AppState>, chapter_ids: Vec<i64>) -> AppResult<()> {
-    state.db.with(|c| queries::delete_chapter_texts(c, &chapter_ids))?;
-    let bridge = state.sources.suwayomi_bridge();
-    for (_, ids) in suwayomi_chapters(&state, &chapter_ids)? {
-        bridge.delete_downloads(&ids).await?;
-    }
-    Ok(())
-}
-
-/// Re-reads which chapters Suwayomi has downloaded for this entry.
-#[tauri::command]
-pub async fn refresh_download_state(state: State<'_, AppState>, manga_id: i64) -> AppResult<()> {
-    let Some(sid) = suwayomi_id_of(&state, manga_id)? else { return Ok(()) };
-    let flags = state.sources.suwayomi_bridge().downloaded_flags(sid).await?;
-    state.db.with(|c| queries::set_downloaded_flags(c, manga_id, &flags))
 }
 
 /// The chapter's page on the source's website (Mihon's reader "Open in WebView/browser" and "Share").

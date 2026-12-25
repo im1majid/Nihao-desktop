@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   ChevronsDown,
   Circle,
+  CircleAlert,
+  Clock,
   Download,
   Filter,
   FlipHorizontal2,
@@ -65,6 +67,9 @@ export default function MangaDetailPage() {
     setChaptersRead,
     setChaptersBookmark,
     downloadChapters,
+    downloadQueue,
+    downloadsPaused,
+    cancelDownloads,
     refreshManga,
     refreshDetail,
     chapterSettingsFor,
@@ -77,6 +82,7 @@ export default function MangaDetailPage() {
     setMoreSection,
   } = store;
 
+  const queue = useMemo(() => new Map(downloadQueue.map((d) => [d.chapterId, d])), [downloadQueue]);
   const [descExpanded, setDescExpanded] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const lastClicked = useRef<number | null>(null);
@@ -429,6 +435,7 @@ export default function MangaDetailPage() {
         <ul>
           {visible.map((c) => {
             const isSel = selected.has(c.id);
+            const queued = queue.get(c.id);
             const title = settings.display === "number" ? m("display_mode_chapter", c.chapterNumber) : c.name;
             const position = isNovel ? `${c.lastPageRead}%` : m("chapter_progress", c.lastPageRead + 1);
             const progress = !c.read && c.lastPageRead > 0 ? position : null;
@@ -470,12 +477,29 @@ export default function MangaDetailPage() {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (!c.downloaded) void downloadChapters([c.id]);
+                      if (queued) void cancelDownloads([queued]);
+                      else if (!c.downloaded) void downloadChapters([c.id]);
                     }}
-                    title={c.downloaded ? m("label_downloaded") : m("action_download")}
+                    title={
+                      queued
+                        ? `${t(queued.state === "error" ? "downloadFailed" : queued.state === "downloading" ? "downloading" : downloadsPaused ? "downloadsPaused" : "downloadWaiting")} (${m("action_cancel")})`
+                        : c.downloaded
+                          ? m("label_downloaded")
+                          : m("action_download")
+                    }
                     className="shrink-0 rounded-full p-1.5 text-m-muted hover:bg-m-overlay/10"
                   >
-                    {c.downloaded ? <CheckCircle2 className="size-5 text-m-text" /> : <Download className="size-5" />}
+                    {queued?.state === "error" ? (
+                      <CircleAlert className="size-5 text-m-error" />
+                    ) : queued?.state === "downloading" ? (
+                      <Loader2 className="size-5 animate-spin text-m-primary" />
+                    ) : queued ? (
+                      <Clock className="size-5 text-m-primary" />
+                    ) : c.downloaded ? (
+                      <CheckCircle2 className="size-5 text-m-text" />
+                    ) : (
+                      <Download className="size-5" />
+                    )}
                   </button>
                 )}
               </li>
@@ -522,7 +546,7 @@ export default function MangaDetailPage() {
                 <ChevronsDown className="size-5 rotate-180" />
               </BarBtn>
             )}
-            {isSuwayomi && selectedChapters.some((c) => !c.downloaded) && (
+            {canDownload && selectedChapters.some((c) => !c.downloaded) && (
               <BarBtn
                 label={m("action_download")}
                 onClick={() => (void downloadChapters(selectedChapters.filter((c) => !c.downloaded).map((c) => c.id)), clearSelection())}
@@ -530,7 +554,7 @@ export default function MangaDetailPage() {
                 <Download className="size-5" />
               </BarBtn>
             )}
-            {isSuwayomi && selectedChapters.some((c) => c.downloaded) && (
+            {canDownload && selectedChapters.some((c) => c.downloaded) && (
               <BarBtn
                 label={m("action_delete")}
                 onClick={() => {

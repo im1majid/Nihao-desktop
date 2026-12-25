@@ -4,7 +4,7 @@
 
 # Nihao
 
-**A free, open-source manga reader for Windows, based on Mihon.**
+**A free, open-source reader for manga, manhwa, manhua and novels on Windows, based on Mihon.**
 
 <sub>Formerly “Mihon Desktop”, renamed at the Mihon team's request.</sub>
 
@@ -15,7 +15,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Nihao is an unofficial, community-made Windows manga reader.** It is inspired by and based on the official
+> **Nihao is an unofficial, community-made Windows reader for manga, manhwa, manhua and novels.** It is inspired by and based on the official
 > **[Mihon](https://github.com/mihonapp/mihon)** Android application. All credit for the original design, user
 > experience and project goes to the **Mihon team and its contributors**; all original rights, trademarks and
 > credits (including the Mihon name and logo) belong to them. The Nihao name and logo are this project's own and
@@ -31,7 +31,7 @@
 
 1. Go to the **[latest release](https://github.com/im1majid/Nihao-desktop/releases/latest)**.
 2. Under **Assets**, download `Nihao_<version>_x64-setup.exe` (recommended) or the `.msi` installer.
-3. Run the installer. It's small (about 3 MB) and installs for your user only, so no admin rights are needed.
+3. Run the installer. It's small (a few MB) and installs for your user only, so no admin rights are needed.
 4. Launch **Nihao**. On the **first launch only**, the app downloads its manga engine
    (Suwayomi-Server and an Eclipse Temurin Java runtime, about 230 MB) from their official GitHub releases,
    checks them against pinned SHA-256 checksums, and starts automatically. After that, it starts straight away.
@@ -53,14 +53,29 @@ The engine lives in `%APPDATA%\app.nihao.desktop\engine\`. Your library, setting
 
 - **Familiar look and feel**: a Dark Teal UI modeled on Mihon, with Mihon's color schemes, icons and strings, in English and Arabic (RTL).
 - **Extensions**: Keiyoushi v1.6 extensions through Suwayomi-Server, with English and Arabic sources.
-- **Novels**: [LNReader](https://github.com/lnreader/lnreader-plugins) plugins run inside the app, with a text reader
-  (font, size, spacing, width and background) and downloads. The library has separate Comics and Novels sections.
+- **Manga, manhwa and manhua**: paged modes for manga (right-to-left or left-to-right) and long-strip mode for webtoons.
+- **Novels**: [LNReader](https://github.com/lnreader/lnreader-plugins) plugins run inside the app, from extension stores
+  you add by link, just like for comics. The library has separate Comics and Novels sections.
+- **A novel reader you design yourself**: Arabic and English fonts or your own font file, any text and background color,
+  your own background picture with dimming and blur, spacing and width. Save looks as named sets, switch between them,
+  or give one novel its own.
 - **Global Search**: searches all your sources at once and shows results as each source answers.
-- **Library**: categories, updates, history, downloads, local folders and backups.
+- **Library**: categories, updates, history, local folders and backups.
+- **Downloads**: a queue you can pause and cancel, and one page for everything downloaded: see its size, delete one chapter
+  or all of them, or open the files in Explorer. How much downloads by itself is set separately for comics and novels.
 - **Manga details** laid out like Mihon, with chapter actions and notes.
 - **Trackers**: AniList, MyAnimeList and the other trackers Suwayomi supports, with two-way reading progress sync.
-- **Reader**: paged and webtoon modes, reader settings, double-click zoom, and a **pop-out reader window**.
+- **Reader**: paged and webtoon modes, reader settings, double-click zoom, and a **pop-out reader window** that can stay on top.
 - **Settings that stick**: every preference is saved and restored between launches.
+
+### Adding novels
+
+1. Open **Browse → Extensions → Novels** and choose **Extension stores**.
+2. Add the link of a `plugins.min.json` list. LNReader's own lists are in the
+   [lnreader-plugins](https://github.com/lnreader/lnreader-plugins) repository.
+3. Install a plugin from the list, then find it under **Sources**.
+
+Plugins are small programs written by others. Only add stores you trust.
 
 ## Tech stack
 
@@ -103,7 +118,9 @@ Nihao is licensed under the [Apache License 2.0](LICENSE), the same license as M
 - [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) is licensed under the Mozilla Public License 2.0.
   It isn't bundled; the unmodified official release is downloaded on first run.
 - [LNReader plugins](https://github.com/lnreader/lnreader-plugins) are licensed under the MIT License. They aren't
-  bundled; the ones you install are downloaded from LNReader's plugin list.
+  bundled; the ones you install are downloaded from the stores you add.
+- The novel reader's fonts come from [Fontsource](https://fontsource.org) and are licensed under the
+  [SIL Open Font License 1.1](public/font-licenses.txt).
 - [Eclipse Temurin](https://adoptium.net) is licensed under GPLv2 with the Classpath Exception.
 
 Nihao doesn't host or distribute any manga or novels. Content comes from third-party extensions that you choose to install.

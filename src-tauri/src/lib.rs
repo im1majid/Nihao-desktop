@@ -1,6 +1,7 @@
 mod cache;
 mod commands;
 mod db;
+mod downloads;
 mod discord_rpc;
 mod engine_cookies;
 mod engine_setup;
@@ -9,14 +10,17 @@ mod extensions;
 mod flaresolverr;
 mod legacy_migration;
 mod models;
+mod reader_assets;
 mod sources;
 mod suwayomi_process;
 
 use cache::{CoverDisk, PageCache};
-use commands::{extensions as ext_cmds, library, reader, system, tracking, window};
+use commands::{downloads as download_cmds, extensions as ext_cmds, library, reader, system, tracking, window};
 use db::{queries, Db};
 use discord_rpc::DiscordRpc;
+use downloads::Downloads;
 use error::{AppError, AppResult};
+use reader_assets::ReaderAssets;
 use sources::novel::{self, NovelPlugins};
 use sources::{MangaSource, SourceRegistry};
 use std::sync::Arc;
@@ -210,6 +214,9 @@ pub fn run() {
                 data_dir: dir.join("suwayomi-data"),
                 base_url: suwayomi_url,
             });
+            let downloads = Arc::new(Downloads::new(db.clone(), &dir));
+            app.manage(downloads.clone());
+            app.manage(ReaderAssets { dir: dir.join("reader-assets") });
             app.manage(AppState {
                 db,
                 sources,
@@ -222,6 +229,7 @@ pub fn run() {
                 http,
                 ext_lock: tokio::sync::Mutex::new(()),
             });
+            downloads.resume_last_run(app.handle());
             app.manage(window::WebviewCookies::default());
             let cloudflare = Arc::new(flaresolverr::FlareSolverrManager::new(&dir));
             app.manage(cloudflare.clone());
@@ -247,8 +255,20 @@ pub fn run() {
             let path = request.uri().path().to_string();
             let query = request.uri().query().map(str::to_string);
             tauri::async_runtime::spawn(async move {
-                let state = app.state::<AppState>();
-                responder.respond(respond(serve(&state, &path, query.as_deref()).await));
+                let result = match path.strip_prefix("/asset/") {
+                    Some(file) => {
+                        let assets = ReaderAssets { dir: app.state::<ReaderAssets>().dir.clone() };
+                        let file = percent_decode(file);
+                        sources::blocking(move || assets.read(&file)).await.map(|(bytes, mime)| Served {
+                            bytes: Arc::new(bytes),
+                            mime,
+                            // The name changes with the contents.
+                            cache_control: "public, max-age=31536000",
+                        })
+                    }
+                    None => serve(&app.state::<AppState>(), &path, query.as_deref()).await,
+                };
+                responder.respond(respond(result));
             });
         })
         .invoke_handler(tauri::generate_handler![
@@ -285,10 +305,19 @@ pub fn run() {
             reader::mark_chapter_read,
             reader::set_chapters_read,
             reader::set_chapters_bookmark,
-            reader::download_chapters,
-            reader::delete_downloaded_chapters,
-            reader::refresh_download_state,
+            download_cmds::download_chapters,
+            download_cmds::get_download_queue,
+            download_cmds::set_downloads_paused,
+            download_cmds::cancel_downloads,
+            download_cmds::get_downloaded,
+            download_cmds::delete_downloads,
+            download_cmds::delete_downloaded_chapters,
+            download_cmds::refresh_download_state,
+            download_cmds::open_downloads_folder,
             reader::get_chapter_web_url,
+            reader_assets::list_reader_assets,
+            reader_assets::add_reader_asset,
+            reader_assets::delete_reader_asset,
             window::open_reader_window,
             window::open_webview_window,
             window::get_source_web_url,
@@ -313,6 +342,9 @@ pub fn run() {
             ext_cmds::get_extension_repos,
             ext_cmds::add_extension_repo,
             ext_cmds::delete_extension_repo,
+            ext_cmds::get_novel_repos,
+            ext_cmds::add_novel_repo,
+            ext_cmds::delete_novel_repo,
             ext_cmds::fetch_extensions,
             ext_cmds::install_extension,
             ext_cmds::uninstall_extension,

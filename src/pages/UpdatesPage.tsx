@@ -1,7 +1,7 @@
-import { Calendar, Check, Download, RefreshCw } from "lucide-react";
+import { Calendar, Check, CircleAlert, Clock, Download, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getCoverUrl } from "../lib/tauri";
-import { useAppStore, useT } from "../store/useAppStore";
+import { useAppStore, useM, useT } from "../store/useAppStore";
 import type { Language, UpdateEntry } from "../types/manga";
 
 function relativeTime(ts: number | null, lang: Language, t: ReturnType<typeof useT>): string {
@@ -31,6 +31,7 @@ function dayHeader(ts: number | null, lang: Language, t: ReturnType<typeof useT>
 
 export default function UpdatesPage() {
   const t = useT();
+  const { m } = useM();
   const {
     updates: rawUpdates,
     lastLibraryUpdate,
@@ -41,8 +42,8 @@ export default function UpdatesPage() {
     loadLastLibraryUpdate,
     refreshLibrary,
     openManga,
-    queueDownload,
-    showToast,
+    downloadChapters,
+    cancelDownloads,
   } = useAppStore();
 
   const updates = rawUpdates ?? [];
@@ -67,11 +68,10 @@ export default function UpdatesPage() {
     return Array.from(map, ([label, items]) => ({ label, items }));
   }, [updates, grouped, language, t]);
 
-  const queuedIds = useMemo(() => new Set(downloadQueue.map((d) => d.chapterId)), [downloadQueue]);
+  const queuedIds = useMemo(() => new Map(downloadQueue.map((d) => [d.chapterId, d])), [downloadQueue]);
 
   const downloadAll = () => {
-    for (const u of updates) queueDownload(u);
-    if (updates.length > 0) showToast(`${t("downloadQueue")}: +${updates.length}`);
+    void downloadChapters(updates.filter((u) => !u.downloaded && !queuedIds.has(u.chapterId)).map((u) => u.chapterId));
   };
 
   return (
@@ -126,7 +126,7 @@ export default function UpdatesPage() {
                 )}
                 <ul>
                   {g.items.map((u) => {
-                    const queued = queuedIds.has(u.chapterId);
+                    const queued = queuedIds.get(u.chapterId);
                     return (
                       <li
                         key={u.chapterId}
@@ -150,17 +150,27 @@ export default function UpdatesPage() {
                         </button>
                         <button
                           onClick={() => {
-                            queueDownload(u);
-                            showToast(`${t("downloadQueue")}: ${u.chapterName}`);
+                            if (queued) void cancelDownloads([queued]);
+                            else if (!u.downloaded) void downloadChapters([u.chapterId]);
                           }}
-                          title={t("downloadQueue")}
+                          title={queued ? t("cancel") : u.downloaded ? m("label_downloaded") : m("action_download")}
                           className={`flex size-8 shrink-0 items-center justify-center rounded-full border transition ${
-                            queued
+                            queued || u.downloaded
                               ? "border-m-primary bg-m-pill text-m-primary"
                               : "border-m-primary/50 text-m-primary hover:bg-m-primary/15"
                           }`}
                         >
-                          {queued ? <Check className="size-4" /> : <Download className="size-4" />}
+                          {queued?.state === "error" ? (
+                            <CircleAlert className="size-4 text-m-error" />
+                          ) : queued?.state === "downloading" ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : queued ? (
+                            <Clock className="size-4" />
+                          ) : u.downloaded ? (
+                            <Check className="size-4" />
+                          ) : (
+                            <Download className="size-4" />
+                          )}
                         </button>
                       </li>
                     );

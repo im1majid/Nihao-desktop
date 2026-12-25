@@ -85,6 +85,7 @@ export interface UpdateEntry {
   chapterName: string;
   chapterNumber: number;
   dateUpload: number | null;
+  downloaded: boolean;
 }
 
 export interface SourceInfo {
@@ -108,6 +109,14 @@ export interface ExtensionRepo {
   discord: string | null;
   signingKey: string;
   addedAt: number;
+}
+
+/** A list of LNReader plugins the user added. */
+export interface NovelRepo {
+  id: number;
+  indexUrl: string;
+  name: string;
+  website: string;
 }
 
 export interface ExtensionSourceEntry {
@@ -176,13 +185,55 @@ export interface LibraryStats {
   localCount: number;
 }
 
+/** A chapter waiting to be downloaded. */
 export interface DownloadItem {
-  chapterId: number;
-  mangaId: number;
+  /** `null`: a chapter the engine downloads that isn't in the app's own database. */
+  chapterId: number | null;
+  /** The engine's id of a comic chapter; `null` for novels. */
+  engineId: number | null;
+  mangaId: number | null;
   mangaTitle: string;
   chapterName: string;
-  status: "queued" | "downloaded";
-  addedAt: number;
+  state: "queued" | "downloading" | "error";
+  /** 0 to 1, for comics. */
+  progress: number | null;
+  error: string | null;
+}
+
+export interface DownloadQueue {
+  paused: boolean;
+  items: DownloadItem[];
+}
+
+export interface DownloadedChapter {
+  chapterId: number | null;
+  engineId: number | null;
+  name: string;
+}
+
+/** An entry with downloaded chapters. */
+export interface DownloadedEntry {
+  /** `null`: the engine has it, but the app no longer knows the entry. */
+  mangaId: number | null;
+  title: string;
+  sourceName: string;
+  isNovel: boolean;
+  bytes: number;
+  folder: string;
+  chapters: DownloadedChapter[];
+}
+
+export interface DownloadedList {
+  entries: DownloadedEntry[];
+  /** Why comics are missing from the list. */
+  error: string | null;
+}
+
+/** A picture or font the user added to the novel reader. */
+export interface ReaderAsset {
+  file: string;
+  name: string;
+  kind: "image" | "font";
 }
 
 export interface EngineStatus {
@@ -273,4 +324,5 @@ export interface TrackPatch {
 export interface LibraryUpdateResult {
   timestamp: number;
   newChapterIds: number[];
+  newNovelChapterIds: number[];
 }

@@ -101,6 +101,7 @@ pub struct UpdateEntry {
     pub chapter_name: String,
     pub chapter_number: f64,
     pub date_upload: Option<i64>,
+    pub downloaded: bool,
 }
 
 /// Persisted by the frontend (localStorage); mirrored here as the shared contract.
@@ -142,6 +143,16 @@ pub struct ExtensionRepo {
     pub discord: Option<String>,
     pub signing_key: String,
     pub added_at: i64,
+}
+
+/// A store of novel plugins: a link to an LNReader `plugins.min.json`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NovelRepo {
+    pub id: i64,
+    pub index_url: String,
+    pub name: String,
+    pub website: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -307,4 +318,6 @@ pub struct MangaTracking {
 pub struct LibraryUpdateResult {
     pub timestamp: i64,
     pub new_chapter_ids: Vec<i64>,
+    /// New chapters of novels, which have their own download setting.
+    pub new_novel_chapter_ids: Vec<i64>,
 }

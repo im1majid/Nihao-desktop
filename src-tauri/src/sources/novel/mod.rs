@@ -11,7 +11,7 @@ pub use net::Net;
 use super::{sniff_mime, ImageData, MangaSource, PageDescriptor, ScannedChapter, ScannedManga};
 use crate::engine_cookies::belongs_to;
 use crate::error::{AppError, AppResult};
-use crate::models::{ExtensionItem, RemoteMangaItem, SourceInfo};
+use crate::models::{ExtensionItem, NovelRepo, RemoteMangaItem, SourceInfo};
 use async_trait::async_trait;
 use runtime::Handle;
 use serde::{Deserialize, Serialize};
@@ -25,18 +25,15 @@ pub const NOVEL_PREFIX: &str = "ln:";
 /// A novel chapter's progress is kept in percent, as if it had this many pages.
 pub const NOVEL_PAGE_COUNT: i64 = 101;
 
-const INDEX_URL: &str =
-    "https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json";
 const INDEX_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_PLUGIN: usize = 4 << 20;
-const REPO_NAME: &str = "LNReader";
 
 const CALL_LIMIT: Duration = Duration::from_secs(60);
 /// Some novels list thousands of chapters over many pages.
 const NOVEL_LIMIT: Duration = Duration::from_secs(240);
 
-/// A plugin as LNReader's index lists it.
+/// A plugin as a store's `plugins.min.json` lists it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginMeta {
@@ -48,6 +45,38 @@ pub struct PluginMeta {
     pub url: String,
     #[serde(default)]
     pub icon_url: String,
+    /// The store it comes from: its link and its name. Not part of the list itself.
+    #[serde(default)]
+    store_url: String,
+    #[serde(default)]
+    store_name: String,
+}
+
+/// Finds the store behind a link: the link in one form, a name for it and its page.
+fn describe_store(link: &str) -> AppResult<(String, String, String)> {
+    let bad = || AppError::InvalidInput("the store link must lead to a plugins.min.json".into());
+    let mut url = url::Url::parse(link.trim()).map_err(|_| bad())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(bad());
+    }
+    url.set_fragment(None);
+    let parts: Vec<String> = url.path_segments().map(|p| p.map(String::from).collect()).unwrap_or_default();
+    // A file opened on GitHub's site: take the file itself.
+    if url.host_str() == Some("github.com") && parts.len() > 4 && matches!(parts[2].as_str(), "blob" | "raw") {
+        let raw = format!("https://raw.githubusercontent.com/{}/{}/{}", parts[0], parts[1], parts[3..].join("/"));
+        return describe_store(&raw);
+    }
+    let host = url.host_str().ok_or_else(bad)?.trim_start_matches("www.").to_string();
+    let (name, website) = match (host.as_str(), parts.as_slice()) {
+        ("raw.githubusercontent.com", [owner, repo, ..]) if owner.eq_ignore_ascii_case("lnreader") => {
+            ("LNReader".into(), format!("https://github.com/{owner}/{repo}"))
+        }
+        ("raw.githubusercontent.com", [owner, repo, ..]) => {
+            (format!("{owner}/{repo}"), format!("https://github.com/{owner}/{repo}"))
+        }
+        _ => (host.clone(), format!("{}://{}", url.scheme(), url.authority())),
+    };
+    Ok((url.into(), name, website))
 }
 
 #[derive(Clone)]
@@ -68,7 +97,8 @@ pub struct NovelPlugins {
     net: Arc<Net>,
     installed: RwLock<Vec<PluginMeta>>,
     running: Mutex<HashMap<String, Running>>,
-    index: tokio::sync::Mutex<Option<(Instant, Vec<PluginMeta>)>>,
+    /// The stores' lists, by link.
+    indexes: tokio::sync::Mutex<HashMap<String, (Instant, Vec<PluginMeta>)>>,
     /// Loading or replacing plugins happens one at a time.
     changing: tokio::sync::Mutex<()>,
 }
@@ -123,7 +153,7 @@ impl NovelPlugins {
             net: Arc::new(Net::new(dir.join("site-cookies.json"))?),
             installed: RwLock::new(installed.into_iter().filter(|p: &PluginMeta| valid_id(&p.id)).collect()),
             running: Mutex::default(),
-            index: tokio::sync::Mutex::default(),
+            indexes: tokio::sync::Mutex::default(),
             changing: tokio::sync::Mutex::default(),
             dir,
             http,
@@ -205,50 +235,85 @@ impl NovelPlugins {
         Ok(body)
     }
 
-    async fn index(&self, force: bool) -> AppResult<Vec<PluginMeta>> {
-        let mut cached = self.index.lock().await;
-        if let Some((at, list)) = cached.as_ref() {
+    async fn index(&self, store: &NovelRepo, force: bool) -> AppResult<Vec<PluginMeta>> {
+        let mut indexes = self.indexes.lock().await;
+        if let Some((at, list)) = indexes.get(&store.index_url) {
             if !force && at.elapsed() < INDEX_MAX_AGE {
                 return Ok(list.clone());
             }
         }
-        let body = self.download(INDEX_URL).await?;
-        let list: Vec<PluginMeta> =
-            serde_json::from_slice(&body).map_err(|e| AppError::Source(format!("bad plugin list: {e}")))?;
-        // Plugins without a website need settings the app has no screen for.
-        let list: Vec<PluginMeta> =
-            list.into_iter().filter(|p| valid_id(&p.id) && p.site.starts_with("http")).collect();
-        *cached = Some((Instant::now(), list.clone()));
+        let list = self.fetch_index(&store.index_url, &store.name).await?;
+        indexes.insert(store.index_url.clone(), (Instant::now(), list.clone()));
         Ok(list)
     }
 
-    /// Installed and available plugins, plus what went wrong with the list from the internet.
-    pub async fn extensions(&self, force: bool) -> (Vec<ExtensionItem>, Option<String>) {
-        let (index, error) = match self.index(force).await {
-            Ok(list) => (list, None),
-            Err(e) => (Vec::new(), Some(format!("{REPO_NAME}: {e}"))),
-        };
+    async fn fetch_index(&self, url: &str, name: &str) -> AppResult<Vec<PluginMeta>> {
+        let body = self.download(url).await?;
+        let list: Vec<PluginMeta> = serde_json::from_slice(&body)
+            .map_err(|_| AppError::Source("this isn't a list of LNReader plugins (plugins.min.json)".into()))?;
+        // Plugins without a website need settings the app has no screen for.
+        Ok(list
+            .into_iter()
+            .filter(|p| valid_id(&p.id) && p.site.starts_with("http"))
+            .map(|p| PluginMeta { store_url: url.into(), store_name: name.into(), ..p })
+            .collect())
+    }
+
+    /// Checks a link the user wants to add: the store's link, name and page.
+    pub async fn check_store(&self, link: &str) -> AppResult<(String, String, String)> {
+        let (url, name, website) = describe_store(link)?;
+        self.fetch_index(&url, &name).await?;
+        Ok((url, name, website))
+    }
+
+    /// What the stores offer, plus what went wrong with them. The first store wins when two have
+    /// a plugin with the same id, except that an installed plugin stays with its own store: an
+    /// update must not quietly come from someone else.
+    async fn offers(&self, stores: &[NovelRepo], force: bool) -> (Vec<PluginMeta>, Vec<String>) {
+        let mut offers: Vec<PluginMeta> = Vec::new();
+        let mut errors = Vec::new();
+        let installed = self.installed();
+        for store in stores {
+            match self.index(store, force).await {
+                Ok(list) => {
+                    for p in list {
+                        let elsewhere = installed
+                            .iter()
+                            .any(|i| i.id == p.id && !i.store_url.is_empty() && i.store_url != p.store_url);
+                        if !elsewhere && !offers.iter().any(|o| o.id == p.id) {
+                            offers.push(p);
+                        }
+                    }
+                }
+                Err(e) => errors.push(format!("{}: {e}", store.name)),
+            }
+        }
+        (offers, errors)
+    }
+
+    /// Installed and available plugins, plus what went wrong with the stores.
+    pub async fn extensions(&self, stores: &[NovelRepo], force: bool) -> (Vec<ExtensionItem>, Vec<String>) {
+        let (offers, errors) = self.offers(stores, force).await;
         let installed = self.installed();
         let mut items: Vec<ExtensionItem> = installed
             .iter()
             .map(|p| {
-                let update = index.iter().any(|i| i.id == p.id && newer(&i.version, &p.version));
+                let update = offers.iter().any(|i| i.id == p.id && newer(&i.version, &p.version));
                 item(p, true, update)
             })
             .collect();
-        items.extend(index.iter().filter(|i| !installed.iter().any(|p| p.id == i.id)).map(|p| item(p, false, false)));
-        (items, error)
+        items.extend(offers.iter().filter(|i| !installed.iter().any(|p| p.id == i.id)).map(|p| item(p, false, false)));
+        (items, errors)
     }
 
-    /// Installs a plugin from the index, or updates it.
-    pub async fn install(&self, id: &str) -> AppResult<()> {
+    /// Installs a plugin from the stores, or updates it.
+    pub async fn install(&self, stores: &[NovelRepo], id: &str) -> AppResult<()> {
         let _one = self.changing.lock().await;
-        let meta = self
-            .index(false)
-            .await?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| AppError::NotFound(format!("novel plugin '{id}'")))?;
+        let (offers, errors) = self.offers(stores, false).await;
+        let meta = offers.into_iter().find(|p| p.id == id).ok_or_else(|| match errors.into_iter().next() {
+            Some(e) => AppError::Source(e),
+            None => AppError::NotFound(format!("novel plugin '{id}' in your stores")),
+        })?;
         let code = String::from_utf8(self.download(&meta.url).await?)
             .map_err(|_| AppError::Source("the plugin isn't text".into()))?;
         // Run it before saving anything, so a broken one can't replace one that works.
@@ -334,7 +399,7 @@ fn item(p: &PluginMeta, installed: bool, has_update: bool) -> ExtensionItem {
         lang: lang_code(&p.lang).into(),
         nsfw: false,
         is_mixed: false,
-        repo_name: REPO_NAME.into(),
+        repo_name: if p.store_name.is_empty() { "LNReader".into() } else { p.store_name.clone() },
         installed,
         has_update,
         sources: Vec::new(),
@@ -640,6 +705,8 @@ mod tests {
             version: "1.0.0".into(),
             url: String::new(),
             icon_url: String::new(),
+            store_url: String::new(),
+            store_name: String::new(),
         }
     }
 
@@ -677,6 +744,19 @@ mod tests {
         plugins.uninstall("demo").await.unwrap();
         assert!(plugins.source("demo").is_err());
         let _ = std::fs::remove_dir_all(&plugins.dir);
+    }
+
+    #[test]
+    fn understands_store_links() {
+        let raw = "https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json";
+        let (url, name, site) = describe_store(&format!("  {raw}#top ")).unwrap();
+        assert_eq!((url.as_str(), name.as_str()), (raw, "LNReader"));
+        assert_eq!(site, "https://github.com/lnreader/lnreader-plugins");
+        let page = "https://github.com/lnreader/lnreader-plugins/blob/plugins/v3.0.0/.dist/plugins.min.json";
+        assert_eq!(describe_store(page).unwrap().0, raw);
+        assert_eq!(describe_store("https://raw.githubusercontent.com/a/b/main/plugins.min.json").unwrap().1, "a/b");
+        assert_eq!(describe_store("https://www.example.org/plugins.min.json").unwrap().1, "example.org");
+        assert!(describe_store("file:///etc/passwd").is_err() && describe_store("plugins").is_err());
     }
 
     #[test]
